@@ -1,0 +1,172 @@
+package com.hojayega.app.sarvam
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.json.*
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+class SarvamException(val status: Int, message: String) : IOException(message)
+
+/** Direct REST calls to Sarvam. There is no Kotlin SDK, so request shapes follow the published OpenAPI spec. */
+class SarvamClient(
+    private val apiKey: () -> String,
+    private val baseUrl: String = "https://api.sarvam.ai",
+    private val pollMillis: Long = 2_500,
+    private val retryMillis: Long = 1_500,
+) {
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    /** Saaras: speech to text. Audio must be 30 seconds or shorter. */
+    suspend fun transcribe(wav: ByteArray, keyterms: List<String> = emptyList()): String {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("model", "saaras:v4")
+            .addFormDataPart("mode", "codemix")
+            .addFormDataPart("language_code", "unknown")
+        val terms = keyterms.filter { it.length in 1..64 }.distinct().take(50)
+        if (terms.isNotEmpty()) {
+            form.addFormDataPart("keyterms", JsonArray(terms.map(::JsonPrimitive)).toString())
+        }
+        return post("/speech-to-text", form.build()).text("transcript").trim()
+    }
+
+    /** Sarvam 105B: returns the assistant message, which holds `content`, `tool_calls`, or both. */
+    suspend fun chat(messages: JsonArray, tools: JsonArray?): JsonObject {
+        val body = buildJsonObject {
+            put("model", "sarvam-105b")
+            put("messages", messages)
+            put("reasoning_effort", "low")
+            put("temperature", 0.2)
+            put("max_tokens", 3000)
+            if (tools != null) {
+                put("tools", tools)
+                put("tool_choice", "auto")
+                put("parallel_tool_calls", false)
+            }
+        }
+        return post("/v2/chat/completions", body.asBody())["choices"]?.jsonArray?.firstOrNull()
+            ?.jsonObject?.get("message")?.jsonObject
+            ?: throw SarvamException(200, "Sarvam 105B returned no message")
+    }
+
+    /** Prism: probability from 0 to 1 that the answer to [question] about [state] is yes. */
+    suspend fun yesProbability(state: JsonObject, question: String): Double {
+        val body = buildJsonObject {
+            put("model", "sarvam-prism")
+            put("state", state)
+            putJsonObject("questions") {
+                putJsonObject("q") {
+                    put("type", "noul")
+                    put("instructions", question)
+                }
+            }
+        }
+        return post("/v2/systemone", body.asBody())["answers"]?.jsonObject?.get("q")
+            ?.jsonObject?.get("noul")?.jsonPrimitive?.doubleOrNull
+            ?: throw SarvamException(200, "Prism returned no answer")
+    }
+
+    /** Bulbul: text to WAV. Hindi words should be in Devanagari for correct pronunciation. */
+    suspend fun speak(text: String): ByteArray {
+        val hindi = text.any { it in '\u0900'..'\u097F' }
+        val body = buildJsonObject {
+            put("text", text.take(2_500))
+            put("model", "bulbul:v4-flash")
+            put("language_code", if (hindi) "hi-IN" else "en-IN")
+            put("speaker", if (hindi) "simran_enhi_customer" else "simran_en_customer")
+        }
+        val audio = post("/text-to-speech", body.asBody())["audios"]?.jsonArray?.firstOrNull()
+            ?: throw SarvamException(200, "Bulbul returned no audio")
+        return Base64.getDecoder().decode(audio.jsonPrimitive.content)
+    }
+
+    /** Document AI: pulls the [schema] fields out of an image or PDF. */
+    suspend fun extract(bytes: ByteArray, fileName: String, mime: String, schema: JsonObject): JsonObject {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("schema", schema.toString())
+            .addFormDataPart("output_format", "json")
+            .build()
+        val job = post("/doc-ai/v1/job/extract", form).text("job_id")
+        repeat(48) {
+            delay(pollMillis)
+            val status = get("/doc-ai/v1/job/$job/status")
+            when (status.text("status").lowercase()) {
+                "completed", "partially_completed" ->
+                    return get("/doc-ai/v1/job/$job/results")["result"] as? JsonObject
+                        ?: throw SarvamException(200, "Document AI returned no fields")
+                "failed", "rejected" -> throw SarvamException(
+                    200, (status["error"] as? JsonObject)?.text("message") ?: "Document AI could not read this file",
+                )
+            }
+        }
+        throw SarvamException(408, "Document AI took too long")
+    }
+
+    private suspend fun get(path: String) = send(Request.Builder().url(baseUrl + path).get())
+    private suspend fun post(path: String, body: RequestBody) = send(Request.Builder().url(baseUrl + path).post(body))
+
+    private suspend fun send(builder: Request.Builder): JsonObject {
+        val key = apiKey()
+        if (key.isBlank()) throw SarvamException(401, "Add your Sarvam API key in Settings first")
+        val request = builder.header("api-subscription-key", key).build()
+        var attempt = 0
+        while (true) {
+            val (code, text) = http.newCall(request).await()
+            if (code in 200..299) return Json.parseToJsonElement(text).jsonObject
+            if (code in RETRYABLE && attempt < 2) {
+                attempt++
+                delay(retryMillis * attempt)
+                continue
+            }
+            throw SarvamException(code, explain(code, text))
+        }
+    }
+
+    private fun explain(code: Int, body: String): String {
+        val detail = runCatching {
+            val json = Json.parseToJsonElement(body).jsonObject
+            ((json["error"] as? JsonObject) ?: json).text("message")
+        }.getOrDefault("")
+        return when (code) {
+            401, 403 -> "Sarvam rejected the API key. Check it in Settings."
+            402 -> "Your Sarvam credits have run out."
+            429 -> "Sarvam is getting too many requests. Try again in a minute."
+            else -> "Sarvam error $code. $detail".trim()
+        }
+    }
+
+    private suspend fun Call.await(): Pair<Int, String> = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching { response.use { it.code to it.body.string() } }
+                if (cont.isActive) result.fold({ cont.resume(it) }, { cont.resumeWithException(it) })
+            }
+        })
+    }
+
+    private companion object {
+        val RETRYABLE = setOf(429, 502, 503)
+    }
+}
+
+private fun JsonObject.asBody() = toString().toRequestBody("application/json".toMediaType())
+
+/** The string value of [key], or an empty string when it is missing or null. */
+fun JsonObject.text(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()

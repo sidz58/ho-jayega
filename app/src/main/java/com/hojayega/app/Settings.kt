@@ -1,0 +1,59 @@
+package com.hojayega.app
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.core.content.edit
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** App settings. The Sarvam key is encrypted with a key that never leaves Android Keystore. */
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    @Volatile var apiKey: String = runCatching { decrypt(prefs.getString("key", null)) }.getOrDefault("")
+        set(value) {
+            field = value.trim()
+            prefs.edit { if (field.isEmpty()) remove("key") else putString("key", encrypt(field)) }
+        }
+
+    var countryCode: String
+        get() = prefs.getString("country", null) ?: "91"
+        set(value) = prefs.edit { putString("country", value.filter(Char::isDigit)) }
+
+    var speakReplies: Boolean
+        get() = prefs.getBoolean("speak", true)
+        set(value) = prefs.edit { putBoolean("speak", value) }
+
+    private fun secret(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build(),
+            )
+        }.generateKey()
+    }
+
+    private fun encrypt(text: String): String {
+        val cipher = Cipher.getInstance(CIPHER).apply { init(Cipher.ENCRYPT_MODE, secret()) }
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun decrypt(saved: String?): String {
+        val bytes = Base64.decode(saved ?: return "", Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(CIPHER).apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, bytes, 0, 12)) }
+        return String(cipher.doFinal(bytes, 12, bytes.size - 12))
+    }
+
+    private companion object {
+        const val ALIAS = "sarvam"
+        const val CIPHER = "AES/GCM/NoPadding"
+    }
+}

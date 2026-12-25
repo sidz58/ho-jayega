@@ -1,0 +1,19 @@
+.gradle/
+.kotlin/
+build/
+.idea/
+*.iml
+local.properties
+.env*
+*.jks
+*.keystore
+keystore.properties
+*.apk
+.DS_Store
+
+# Local notes and agent tooling
+HACKATHON_CONTEXT.md
+NOTES.md
+.agents/
+.claude/
+skills-lock.json

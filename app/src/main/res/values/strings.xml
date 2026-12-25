@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Ho Jayega</string>
+    <string name="service_description">Lets Ho Jayega read the screen and tap, type and scroll for you, only while it is doing a task you asked for. While a task runs, the text on screen is sent to Sarvam AI. Sending and calling always ask you first, and it never pays.</string>
+</resources>
