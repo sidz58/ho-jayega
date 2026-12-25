@@ -24,6 +24,16 @@ class TaskStoreTest {
         assertNull(store.setDone(99, true))
     }
 
+    @Test fun `postponing moves a to-do and counts it, also for lists saved by older versions`() {
+        val file = folder.root.resolve("tasks.json").apply { writeText("""[{"id":7,"text":"gym","due":"2026-12-20T09:00"}]""") }
+        val store = TaskStore(file)
+        assertEquals(0, store.pending().single().postponed)
+        repeat(2) { store.postpone(7, LocalDateTime.of(2026, 12, 28 + it, 9, 0)) }
+        val gym = TaskStore(file).pending().single()
+        assertEquals("2026-12-29T09:00" to 2, gym.due to gym.postponed)
+        assertNull(store.postpone(99, LocalDateTime.now()))
+    }
+
     @Test fun `a damaged file is kept aside`() {
         val file = folder.root.resolve("tasks.json").apply { writeText("{broken") }
         assertTrue(TaskStore(file).pending().isEmpty())

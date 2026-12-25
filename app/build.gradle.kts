@@ -13,12 +13,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
+        // Phones, and emulators on a computer. Older 32-bit phones are left out to keep the app small.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures { compose = true }
     buildTypes {
         release {
@@ -37,6 +40,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("com.k2fsa.sherpa:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.1.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

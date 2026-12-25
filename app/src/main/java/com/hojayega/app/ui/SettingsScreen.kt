@@ -90,6 +90,8 @@ fun SettingsScreen() {
             }
         }
 
+        WakeSection(tick.let { context.has(RECORD_AUDIO) }, controlled)
+
         Section(R.drawable.ic_volume_2, "Voice and contacts") {
             Row(Modifier.fillMaxWidth().toggleable(speak, role = Role.Switch) { speak = it; app.settings.speakReplies = it }, verticalAlignment = Alignment.CenterVertically) {
                 Text("Speak replies aloud", Modifier.weight(1f))
@@ -108,7 +110,7 @@ private val neededPermissions = buildList {
 }
 
 @Composable
-private fun Section(@DrawableRes icon: Int, title: String, ready: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
+fun Section(@DrawableRes icon: Int, title: String, ready: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
     Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +123,7 @@ private fun Section(@DrawableRes icon: Int, title: String, ready: Boolean = fals
     }
 
 @Composable
-private fun Note(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+fun Note(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 private fun Status(text: String, ok: Boolean, failed: Boolean = false) = Row {

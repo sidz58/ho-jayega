@@ -15,6 +15,8 @@ data class Task(
     val due: String? = null,
     val source: String = "voice",
     val done: Boolean = false,
+    /** How often the user has moved this to a later time. */
+    val postponed: Int = 0,
 ) {
     val dueAt: LocalDateTime? get() = due?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 }
@@ -36,6 +38,16 @@ class TaskStore(private val file: File) {
     @Synchronized
     fun setDone(id: Int, done: Boolean): Task? {
         val task = state.value.firstOrNull { it.id == id }?.copy(done = done) ?: return null
+        save(state.value.map { if (it.id == id) task else it })
+        return task
+    }
+
+    /** Moves a to-do to another time, and counts how often it is put off. [counts] is false when the user has started on it, so it isn't being put off. */
+    @Synchronized
+    fun postpone(id: Int, due: LocalDateTime, counts: Boolean = true): Task? {
+        val old = state.value.firstOrNull { it.id == id } ?: return null
+        val putOff = counts && old.dueAt?.isBefore(due) != false
+        val task = old.copy(due = due.toString(), postponed = old.postponed + if (putOff) 1 else 0)
         save(state.value.map { if (it.id == id) task else it })
         return task
     }

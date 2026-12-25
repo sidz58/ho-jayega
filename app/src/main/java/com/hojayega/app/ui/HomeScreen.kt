@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,8 +35,6 @@ import com.hojayega.app.App
 import com.hojayega.app.R
 import com.hojayega.app.agent.Line
 import com.hojayega.app.agent.Who
-import com.hojayega.app.audio.Recorder
-import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -44,48 +43,50 @@ fun HomeScreen() {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val assistant = App.of(context).assistant
+    val mic = App.of(context).mic
     val state by assistant.ui.collectAsState()
     // Only the change between silent and speaking redraws the screen. The orb reads the loudness itself.
     val voice = assistant.voice.collectAsState()
     val speaking by remember { derivedStateOf { voice.value != null } }
-    val scope = rememberCoroutineScope()
-    val recorder = remember { Recorder() }
-    var recording by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var text by rememberSaveable { mutableStateOf("") }
     var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val free = state.busy == null && !recording
-    val mood = when {
-        recording -> Mood.LISTENING
-        state.busy != null -> Mood.THINKING
-        speaking -> Mood.SPEAKING
-        else -> Mood.IDLE
-    }
+    val hearing = state.hearing
+    val round = state.round
+    val free = state.busy == null && hearing == null && round == null
+    // A question can be answered by typing as well, also while the microphone is open.
+    val canType = if (round != null) round.question != null else state.busy == null
+    val tasks by App.of(context).tasks.tasks.collectAsState()
+    val pending = tasks.count { !it.done }
+    val mood = state.mood(speaking)
+    val settings = App.of(context).settings
+    val wakeOn by settings.wakeOn.collectAsState()
+    val wakeName by settings.wakeName.collectAsState()
+    val visible = App.of(context).visible
 
     val camera = rememberLauncherForActivityResult(TakePicture()) { taken -> if (taken) photo?.let(assistant::readDocument) }
     val files = rememberLauncherForActivityResult(OpenDocument()) { it?.let(assistant::readDocument) }
 
     fun record() {
-        assistant.quiet()
         problem = null
-        recording = true
-        scope.launch {
-            try {
-                assistant.askByVoice(recorder.record())
-            } catch (e: IllegalStateException) {
-                problem = e.message
-            } finally {
-                recording = false
-            }
-        }
+        assistant.listen()
     }
     val microphone = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
         if (allowed) record() else problem = "Allow the microphone to speak, or type your request."
     }
-    DisposableEffect(Unit) { onDispose { recorder.stop() } }
+    DisposableEffect(Unit) { onDispose { if (visible.value) assistant.cancelListening() } }
+
+    val view = LocalView.current
+    val counting = round?.countdown != null
+    DisposableEffect(counting) {
+        view.keepScreenOn = counting
+        onDispose { view.keepScreenOn = false }
+    }
 
     val list = rememberLazyListState()
-    LaunchedEffect(state.lines.size) { if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.lastIndex) }
+    // The list also gets shorter when a card or button appears below it, which would hide the newest line.
+    val listHeight by remember { derivedStateOf { list.layoutInfo.viewportSize.height } }
+    LaunchedEffect(state.lines.size, listHeight) { if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.lastIndex) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val empty = state.lines.isEmpty()
@@ -99,10 +100,11 @@ fun HomeScreen() {
             // The keyboard needs the room, so the orb steps aside while the user types.
             AnimatedVisibility(!WindowInsets.isImeVisible || !free) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    VoiceOrb(mood, { if (recording) recorder.level.value else voice.value ?: 0f }, Modifier.size(orbSize)) {
+                    VoiceOrb(mood, { if (hearing != null) mic.level.value else voice.value ?: 0f }, Modifier.size(orbSize), round?.countdown) {
                         when {
-                            recording -> recorder.stop()
+                            hearing != null -> assistant.finishListening()
                             state.busy != null -> assistant.stop()
+                            counting -> assistant.finishCountdown()
                             context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED -> record()
                             else -> microphone.launch(RECORD_AUDIO)
                         }
@@ -110,22 +112,33 @@ fun HomeScreen() {
                     Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when (mood) {
-                                Mood.IDLE -> "Tap and speak"
-                                Mood.LISTENING -> "सुन रही हूँ… tap when done"
+                                Mood.IDLE -> if (wakeOn && round == null) "Tap, or say \"${wakeName.phrase}\"" else "Tap and speak"
+                                Mood.LISTENING -> hearing.orEmpty().ifEmpty { "सुन रही हूँ… tap to send now" }
                                 Mood.THINKING -> "${state.busy}… tap to stop"
                                 Mood.SPEAKING -> "Speaking… tap to reply"
+                                Mood.FOCUS -> "आप कीजिए, मैं यहीं हूँ… tap when you finish"
                             },
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
+                            Modifier.weight(1f, fill = false).padding(horizontal = 24.dp), textAlign = TextAlign.Center,
+                            maxLines = 3, overflow = TextOverflow.StartEllipsis,
+                            color = if (hearing.isNullOrEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge,
                         )
                         if (mood == Mood.SPEAKING) IconButton(assistant::quiet) { LucideIcon(R.drawable.ic_volume_x, "Stop the voice") }
                     }
                 }
             }
 
+            if (round != null) RoundCard(round, assistant::choose)
+            else if (free && pending > 0 && !WindowInsets.isImeVisible) Button(
+                { problem = null; assistant.niptaDo() }, Modifier.padding(bottom = if (empty) 12.dp else 0.dp),
+            ) {
+                LucideIcon(R.drawable.ic_list_todo, null, Modifier.size(20.dp))
+                Text("Nipta do · $pending pending", Modifier.padding(start = 10.dp))
+            }
+
             problem?.let { Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             if (empty && !WindowInsets.isImeVisible) Examples { text = it }
             Composer(
-                text, { text = it }, free, state.shared, assistant::clearShared,
+                text, { text = it }, free, canType, state.shared, assistant::clearShared,
                 onScan = {
                     val file = File(context.cacheDir, "photos").apply { mkdirs() }.resolve("document.jpg")
                     photo = FileProvider.getUriForFile(context, "com.hojayega.app.files", file).also(camera::launch)
@@ -187,7 +200,7 @@ private fun Examples(onPick: (String) -> Unit) = Row(
 
 @Composable
 private fun Composer(
-    text: String, onText: (String) -> Unit, free: Boolean, shared: String?, onRemoveShared: () -> Unit,
+    text: String, onText: (String) -> Unit, free: Boolean, canType: Boolean, shared: String?, onRemoveShared: () -> Unit,
     onScan: () -> Unit, onFile: () -> Unit, onSend: () -> Unit,
 ) = Surface(Modifier.fillMaxWidth().padding(16.dp, 12.dp), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
     Column {
@@ -209,7 +222,7 @@ private fun Composer(
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
                 ),
             )
-            FilledIconButton(onSend, Modifier.padding(4.dp), text.isNotBlank() && free) { LucideIcon(R.drawable.ic_arrow_up, "Send") }
+            FilledIconButton(onSend, Modifier.padding(4.dp), text.isNotBlank() && canType) { LucideIcon(R.drawable.ic_arrow_up, "Send") }
         }
     }
 }

@@ -15,6 +15,8 @@ import androidx.core.content.IntentCompat
 import com.hojayega.app.App
 import com.hojayega.app.R
 import com.hojayega.app.ThemeMode
+import com.hojayega.app.audio.ListeningService
+import com.hojayega.app.tasks.Reminders
 
 private class Tab(val name: String, val label: String, val icon: Int)
 private val tabs = listOf(
@@ -30,7 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tab = savedInstanceState?.getInt("tab") ?: if (App.of(this).settings.apiKey.isEmpty()) 2 else 0
-        if (savedInstanceState == null) receiveShare(intent)
+        if (savedInstanceState == null) receive(intent)
         setContent {
             val settings = App.of(this).settings
             val dark = settings.theme.collectAsState().value.isDark()
@@ -39,6 +41,11 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
                 onDispose {}
             }
+            // The wake-up name can be said on any tab and "Nipta do" starts on another, but both appear on this one.
+            val state by App.of(this).assistant.ui.collectAsState()
+            val listening = state.hearing != null
+            val round = state.round != null
+            LaunchedEffect(listening, round) { if (listening || round) tab = 0 }
             HoJayegaTheme(dark) {
                 Scaffold(
                     topBar = {
@@ -74,9 +81,32 @@ class MainActivity : ComponentActivity() {
         outState.putInt("tab", tab)
     }
 
+    override fun onStart() {
+        super.onStart()
+        App.of(this).visible.value = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ListeningService.startIfOn(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        App.of(this).visible.value = false
+        if (!isChangingConfigurations) App.of(this).assistant.cancelListening()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        receiveShare(intent)
+        receive(intent)
+    }
+
+    private fun receive(intent: Intent) {
+        // Opening the app from the recents screen repeats its last intent, which has been dealt with.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.component?.className == NIPTA_DO) App.of(this).assistant.niptaDo(intent.getIntExtra(Reminders.EXTRA_TASK, 0).takeIf { it != 0 })
+        else receiveShare(intent)
     }
 
     /** Shared text only waits on screen. Nothing runs until the user says what to do with it. */
@@ -87,5 +117,10 @@ class MainActivity : ComponentActivity() {
         val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         if (file != null && file.scheme == "content") assistant.readDocument(file)
         else intent.getStringExtra(Intent.EXTRA_TEXT)?.let(assistant::share)
+    }
+
+    companion object {
+        /** The other name of this screen in the manifest. Only this app can open it, and doing so starts "Nipta do". */
+        const val NIPTA_DO = "com.hojayega.app.ui.NiptaDo"
     }
 }

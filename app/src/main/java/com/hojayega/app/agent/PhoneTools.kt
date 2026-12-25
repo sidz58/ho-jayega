@@ -22,6 +22,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** Carries out the model's tool calls on the phone. Approval is enforced here, not left to the model. */
 class PhoneTools(
@@ -49,9 +50,10 @@ class PhoneTools(
         "list_tasks" -> describe(store)
         "complete_task" -> store.setDone(args.int("id"), true)?.let {
             Reminders.cancel(context, it.id)
-            step("✓ ${it.text}")
+            step("Done: ${it.text}")
             "Marked as done: ${it.text}"
         } ?: "Error: no to-do has that id."
+        "reschedule_task" -> reschedule(args)
         "delete_task" -> deleteTask(args.int("id"))
         "set_alarm" -> setAlarm(args)
         "set_timer" -> {
@@ -96,6 +98,15 @@ class PhoneTools(
         Reminders.schedule(context, task)
         step("To-do: ${task.text}")
         return "Saved to-do ${task.id}: ${task.text}" + (due?.let { ", due $it. A reminder is set." } ?: ".")
+    }
+
+    private fun reschedule(args: JsonObject): String {
+        val due = LocalDateTime.parse(args.text("due").take(16))
+        if (!due.isAfter(LocalDateTime.now())) return "Error: $due is in the past."
+        val task = store.postpone(args.int("id"), due) ?: return "Error: no to-do has that id."
+        Reminders.schedule(context, task)
+        step("${task.text}: ${due.format(WHEN)}")
+        return "Moved to $due: ${task.text}. A reminder is set."
     }
 
     private suspend fun deleteTask(id: Int): String {
@@ -293,7 +304,8 @@ class PhoneTools(
         (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: throw IllegalArgumentException("$key must be a number")
 
     companion object {
-        private const val DECLINED = "The user said no. Do not try this again."
+        private val WHEN = DateTimeFormatter.ofPattern("d MMM, h:mm a")
+        const val DECLINED = "The user said no. Do not try this again."
         private const val TURN_ON = "The user can switch it on in Ho Jayega's Settings tab."
 
         fun describe(store: TaskStore): String =

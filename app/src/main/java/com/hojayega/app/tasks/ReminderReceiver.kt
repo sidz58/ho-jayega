@@ -16,10 +16,13 @@ import com.hojayega.app.R
 import com.hojayega.app.ui.MainActivity
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /** Schedules one reminder per dated to-do, plus a daily 9:00 summary. Times are approximate to save battery. */
 object Reminders {
     const val EXTRA_TASK = "task"
+    const val LATER = "com.hojayega.app.LATER"
+    const val DONE = "com.hojayega.app.DONE"
     private const val DAILY = 0
 
     fun schedule(context: Context, task: Task) {
@@ -32,7 +35,13 @@ object Reminders {
         set(context, DAILY, if (nine.isAfter(LocalDateTime.now())) nine else nine.plusDays(1))
     }
 
-    fun cancel(context: Context, taskId: Int) = context.getSystemService(AlarmManager::class.java).cancel(intent(context, taskId))
+    fun cancel(context: Context, taskId: Int) {
+        context.getSystemService(AlarmManager::class.java).cancel(intent(context, taskId))
+        dismiss(context, taskId)
+    }
+
+    /** Takes a reminder off the screen. [taskId] 0 is the daily summary. */
+    fun dismiss(context: Context, taskId: Int) = context.getSystemService(NotificationManager::class.java).cancel(taskId)
 
     private fun set(context: Context, id: Int, at: LocalDateTime) = context.getSystemService(AlarmManager::class.java)
         .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), intent(context, id))
@@ -52,11 +61,22 @@ class ReminderReceiver : BroadcastReceiver() {
             return
         }
         val id = intent.getIntExtra(Reminders.EXTRA_TASK, 0)
+        if (intent.action == Reminders.DONE) {
+            store.setDone(id, true)
+            Reminders.cancel(context, id)
+            return
+        }
+        if (intent.action == Reminders.LATER) {
+            Reminders.dismiss(context, id)
+            if (store.pending().none { it.id == id }) return
+            store.postpone(id, LocalDateTime.now().plusHours(1).truncatedTo(ChronoUnit.MINUTES))?.let { Reminders.schedule(context, it) }
+            return
+        }
         if (id == 0) {
             Reminders.scheduleDaily(context)
             val today = LocalDateTime.now().toLocalDate().plusDays(1).atStartOfDay()
             val due = store.pending().filter { it.dueAt?.isBefore(today) == true }
-            if (due.isNotEmpty()) notify(context, 0, "आपके ${due.size} काम pending हैं", due.joinToString("\n") { it.text })
+            if (due.isNotEmpty()) notify(context, 0, "आज के लिए ${due.size} काम", due.joinToString("\n") { it.text })
         } else {
             store.pending().firstOrNull { it.id == id }?.let { notify(context, id, "ये काम pending है", it.text) }
         }
@@ -67,11 +87,21 @@ class ReminderReceiver : BroadcastReceiver() {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        manager.notify(
-            id,
-            Notification.Builder(context, "reminders").setSmallIcon(R.drawable.ic_check).setContentTitle(title)
-                .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
-                .setContentIntent(open).setAutoCancel(true).build(),
+        val now = PendingIntent.getActivity(
+            context, id, Intent().setClassName(context, MainActivity.NIPTA_DO).putExtra(Reminders.EXTRA_TASK, id), KEEP_NEWEST,
         )
+        fun button(label: String, action: String) = Notification.Action.Builder(
+            null, label, PendingIntent.getBroadcast(
+                context, id, Intent(context, ReminderReceiver::class.java).setAction(action).putExtra(Reminders.EXTRA_TASK, id), KEEP_NEWEST,
+            ),
+        ).build()
+        val notification = Notification.Builder(context, "reminders").setSmallIcon(R.drawable.ic_check).setContentTitle(title)
+            .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true)
+            .addAction(Notification.Action.Builder(null, "Abhi nipta do", now).build())
+        if (id != 0) notification.addAction(button("1 ghante baad", Reminders.LATER)).addAction(button("Ho gaya", Reminders.DONE))
+        manager.notify(id, notification.build())
     }
+
+    private companion object { const val KEEP_NEWEST = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT }
 }

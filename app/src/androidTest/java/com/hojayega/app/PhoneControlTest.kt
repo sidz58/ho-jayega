@@ -6,7 +6,6 @@ import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -45,26 +44,11 @@ class PhoneControlTest {
         PhoneTools(context, store, SafetyGate { 0.0 }, { "91" }, { title, _ -> asked += title; answer }, {})
     }
 
-    @Before fun start(): Unit = runBlocking {
-        if (PhoneControlService.instance == null) {
-            // Starting a test force-stops the app, and Android then switches its accessibility service off.
-            val ours = "com.hojayega.app/com.hojayega.app.phone.PhoneControlService"
-            val others = shell("settings get secure enabled_accessibility_services").trim().split(':').filter { '/' in it && it != ours }
-            // It also marks the service as crashed until it is switched off and on again.
-            if (others.isEmpty()) shell("settings delete secure enabled_accessibility_services")
-            else shell("settings put secure enabled_accessibility_services ${others.joinToString(":")}")
-            delay(500)
-            shell("settings put secure enabled_accessibility_services ${(others + ours).joinToString(":")}")
-            shell("settings put secure accessibility_enabled 1")
-        }
-        withTimeoutOrNull(10_000) { while (PhoneControlService.instance == null) delay(100) }
-        assertNotNull("Phone control did not start", PhoneControlService.instance)
-    }
+    @Before fun start() = automation.switchOnPhoneControl()
 
     @After fun finish() { file.delete(); shell("input keyevent KEYCODE_HOME") }
 
-    private fun shell(command: String) =
-        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+    private fun shell(command: String) = automation.shell(command)
 
     private fun run(name: String, vararg args: Pair<String, Any>) = runBlocking {
         tools.run(name, buildJsonObject {
@@ -109,8 +93,9 @@ class PhoneControlTest {
 
     @Test fun refusesToOperateSystemSettings() {
         context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        runBlocking { PhoneControlService.instance!!.waitForPackage("com.android.settings") }
-        assertTrue(run("read_screen").startsWith("Blocked"))
+        assertTrue("Settings opened", runBlocking { PhoneControlService.instance!!.waitForPackage("com.android.settings", 30_000) })
+        val screen = run("read_screen")
+        assertTrue(screen, screen.startsWith("Blocked"))
         assertTrue(run("scroll", "direction" to "down").startsWith("Error"))
     }
 
@@ -126,7 +111,6 @@ class PhoneControlTest {
 
     @Test fun floatingCardWaitsForTheUser() = runBlocking {
         val overlay = PhoneControlService.instance!!.overlay
-        overlay.showStop {}
         for ((button, expected) in listOf("Yes, do it" to true, "No, stop" to false)) {
             val reply = async(Dispatchers.Default) { overlay.ask("Send WhatsApp to Mummy?", "मैं late हो जाऊँगा") }
             delay(1_200)

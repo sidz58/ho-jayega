@@ -8,15 +8,22 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hojayega.app.agent.Assistant
 import com.hojayega.app.agent.Who
+import com.hojayega.app.audio.Mic
 import com.hojayega.app.audio.Recorder
+import com.hojayega.app.audio.WakeName
+import com.hojayega.app.audio.WakeWord
 import com.hojayega.app.sarvam.SarvamClient
 import com.hojayega.app.ui.MainActivity
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import mockwebserver3.*
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -30,6 +37,7 @@ class AssistantTest {
     private val app = App.of(instrumentation.targetContext)
     private val server = MockWebServer()
     private val real = app.sarvam
+    private val realMic = app.mic
     private val chats = mutableListOf<String>()
     private val replies = ArrayDeque<String>()
     private val before = app.tasks.tasks.value.map { it.id }
@@ -38,7 +46,17 @@ class AssistantTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = when (val path = request.url.encodedPath) {
-                    "/speech-to-text" -> """{"transcript":"Doodh lana to-do list me daal do"}"""
+                    "/speech-to-text-realtime/ws" -> return MockResponse.Builder().webSocketUpgrade(object : WebSocketListener() {
+                        var heard = false
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+                        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                            if (heard) return
+                            heard = true
+                            webSocket.send("""{"event":"transcript.partial","text":"Doodh lana"}""")
+                            webSocket.send("""{"event":"transcript.final","text":"Doodh lana to-do list me daal do"}""")
+                        }
+                    }).build()
+                    "/v2/systemone" -> """{"answers":{"q":{"noul":0.1}}}"""
                     "/v2/chat/completions" -> { chats += request.body!!.utf8(); replies.removeFirst() }
                     "/text-to-speech" -> """{"audios":["${Base64.getEncoder().encodeToString(Recorder.wav(ByteArray(8_000)))}"]}"""
                     "/doc-ai/v1/job/extract" -> """{"job_id":"j","status":"accepted","run_id":"r"}"""
@@ -50,11 +68,17 @@ class AssistantTest {
             }
         }
         server.start()
+        app.mic = object : Mic {
+            override val level = MutableStateFlow(0f)
+            override fun stop() = Unit
+            override suspend fun stream(maxBytes: Long, onChunk: (ByteArray) -> Unit) { while (true) { onChunk(ByteArray(3_200)); delay(50) } }
+        }
         app.sarvam = SarvamClient({ "test" }, server.url("").toString().trimEnd('/'), pollMillis = 10)
     }
 
     @After fun finish() {
         app.sarvam = real
+        app.mic = realMic
         app.tasks.tasks.value.filter { it.id !in before }.forEach { app.tasks.delete(it.id) }
         server.close()
     }
@@ -76,7 +100,8 @@ class AssistantTest {
         assertTrue("sharing must not start anything by itself", chats.isEmpty())
         replies += calls("add_task", """{"text":"दूध लाना","due":"2027-01-05T09:00"}""")
         replies += says("हो गया, दूध लाना आपकी to-do list में है।")
-        assistant.askByVoice(Recorder.wav(ByteArray(32_000)))
+        assistant.listen()
+        runBlocking { withTimeout(5_000) { assistant.ui.first { it.hearing?.startsWith("Doodh") == true } } }
         val lines = finished(assistant)
         assertEquals(listOf(Who.USER, Who.STEP, Who.ASSISTANT), lines.map { it.who })
         assertTrue(app.tasks.pending().any { it.text == "दूध लाना" })
@@ -124,6 +149,37 @@ class AssistantTest {
         assistant.quiet()
         withTimeout(500) { assistant.voice.first { it == null } }
         assertTrue(assistant.ui.value.lines.none { it.who == Who.ERROR })
+    }
+
+    @Test fun aNewRequestSurvivesTheOneJustStopped() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse.Builder().body("{}").headersDelay(5, java.util.concurrent.TimeUnit.SECONDS).build()
+        }
+        val assistant = Assistant(app)
+        repeat(5) { i ->
+            assistant.ask("request $i")
+            delay(150)
+            assistant.clear()
+        }
+        assistant.ask("the last one")
+        delay(700)
+        val state = assistant.ui.value
+        assertEquals(listOf("the last one"), state.lines.map { it.text })
+        assertNotNull("still working on it", state.busy)
+        assistant.stop()
+    }
+
+    @Test fun silenceDoesNotWakeTheApp() = runBlocking {
+        var woken = 0
+        val silence = object : Mic {
+            override val level = MutableStateFlow(0f)
+            override fun stop() = Unit
+            override suspend fun stream(maxBytes: Long, onChunk: (ByteArray) -> Unit) = repeat(50) { onChunk(ByteArray(3_200)) }
+        }
+        val wake = WakeWord(app)
+        WakeName.entries.forEach { wake.listen(silence, it, setOf("h ēi zh ì y a", "HH IY1 R")) { woken++ } }
+        assertEquals(0, woken)
+        assertEquals("silence teaches nothing", emptySet<String>(), wake.sounds(WakeName.JAYA, listOf(ByteArray(64_000))))
     }
 
     @Test fun serverErrorsReachTheUser() {

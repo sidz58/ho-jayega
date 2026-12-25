@@ -33,6 +33,12 @@ class SarvamClientTest {
         assertEquals(0.93, client.yesProbability(buildJsonObject { put("label", "Send") }, "?"), 0.0)
     }
 
+    @Test fun `prism picks one option and says how sure it is`() = runBlocking {
+        reply("""{"model":"sarvam-prism","answers":{"q":{"type":"choice","choice":"later","confidence":0.7,"probabilities":{"done":0.2,"later":0.8}}},"usage":{}}""")
+        assertEquals("later" to 0.8, client.choose(buildJsonObject { put("said", "kal") }, "?", mapOf("done" to "finished", "later" to "another time")))
+        assertTrue("\"criteria\":{\"done\":\"finished\"" in server.takeRequest().body!!.utf8())
+    }
+
     @Test fun `bulbul picks a voice that matches the script`() = runBlocking {
         repeat(2) { reply("""{"request_id":"r","audios":["AQID"]}""") }
         assertArrayEquals(byteArrayOf(1, 2, 3), client.speak("आपका alarm set है"))

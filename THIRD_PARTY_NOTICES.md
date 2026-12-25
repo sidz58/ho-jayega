@@ -49,3 +49,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## sherpa-onnx
+
+Used for the offline wake-up name. The library is downloaded during the build, and the model in `app/src/main/assets/wake` is `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` from the same project. Copyright (c) its authors, [Apache License 2.0](https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE). It includes [ONNX Runtime](https://github.com/microsoft/onnxruntime), Copyright (c) Microsoft Corporation, MIT License.

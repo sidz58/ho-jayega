@@ -4,6 +4,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.*
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
@@ -41,6 +42,20 @@ class SarvamClient(
         return post("/speech-to-text", form.build()).text("transcript").trim()
     }
 
+    /** Saaras, live: reports words as they are spoken and notices when the speaker stops. */
+    fun live(keyterms: List<String>, onEvent: (Live) -> Unit): LiveSession {
+        val url = (baseUrl + "/speech-to-text-realtime/ws").toHttpUrl().newBuilder()
+            .addQueryParameter("model", "saaras:v4")
+            .addQueryParameter("language_code", "auto")
+            .addQueryParameter("mode", "codemix")
+            .addQueryParameter("stream_type", "fast")
+            .addQueryParameter("silence_duration_ms", "1200")
+            .addQueryParameter("keyterms", JsonArray(keyterms.map(::JsonPrimitive)).toString())
+            .build()
+        val request = Request.Builder().url(url).header("api-subscription-key", key()).build()
+        return http.newWebSocket(request, LiveSocket(::explain, onEvent)).asSession()
+    }
+
     /** Sarvam 105B: returns the assistant message, which holds `content`, `tool_calls`, or both. */
     suspend fun chat(messages: JsonArray, tools: JsonArray?): JsonObject {
         val body = buildJsonObject {
@@ -75,6 +90,26 @@ class SarvamClient(
         return post("/v2/systemone", body.asBody())["answers"]?.jsonObject?.get("q")
             ?.jsonObject?.get("noul")?.jsonPrimitive?.doubleOrNull
             ?: throw SarvamException(200, "Prism returned no answer")
+    }
+
+    /** Prism: picks the best of [options] (id to meaning) and says how likely it is, from 0 to 1. Include an "other" option. */
+    suspend fun choose(state: JsonObject, question: String, options: Map<String, String>): Pair<String, Double> {
+        val body = buildJsonObject {
+            put("model", "sarvam-prism")
+            put("state", state)
+            putJsonObject("questions") {
+                putJsonObject("q") {
+                    put("type", "choice")
+                    put("instructions", question)
+                    putJsonObject("criteria") { options.forEach { (id, meaning) -> put(id, meaning) } }
+                }
+            }
+        }
+        val answer = post("/v2/systemone", body.asBody())["answers"]?.jsonObject?.get("q")?.jsonObject
+        val choice = answer?.get("choice")?.jsonPrimitive?.contentOrNull
+        val probability = answer?.get("probabilities")?.jsonObject?.get(choice)?.jsonPrimitive?.doubleOrNull
+        if (choice == null || probability == null) throw SarvamException(200, "Prism returned no answer")
+        return choice to probability
     }
 
     /** Bulbul: text to WAV. Hindi words should be in Devanagari for correct pronunciation. */
@@ -117,10 +152,10 @@ class SarvamClient(
     private suspend fun get(path: String) = send(Request.Builder().url(baseUrl + path).get())
     private suspend fun post(path: String, body: RequestBody) = send(Request.Builder().url(baseUrl + path).post(body))
 
+    private fun key() = apiKey().ifBlank { throw SarvamException(401, "Add your Sarvam API key in Settings first") }
+
     private suspend fun send(builder: Request.Builder): JsonObject {
-        val key = apiKey()
-        if (key.isBlank()) throw SarvamException(401, "Add your Sarvam API key in Settings first")
-        val request = builder.header("api-subscription-key", key).build()
+        val request = builder.header("api-subscription-key", key()).build()
         var attempt = 0
         while (true) {
             val (code, text) = http.newCall(request).await()

@@ -34,6 +34,13 @@ fun TasksScreen() {
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (pending.isNotEmpty()) item("nipta") {
+            val working = App.of(context).assistant.ui.collectAsState().value.let { it.busy != null || it.round != null }
+            Button({ App.of(context).assistant.niptaDo() }, Modifier.fillMaxWidth().height(56.dp), !working) {
+                LucideIcon(R.drawable.ic_list_todo, null, Modifier.size(20.dp))
+                Text("Nipta do · ${pending.size} pending", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium)
+            }
+        }
         for ((title, group) in listOf("Pending" to pending, "Done" to done)) {
             if (group.isEmpty()) continue
             item(title) { Text("$title (${group.size})", Modifier.padding(8.dp, 8.dp, 8.dp, 0.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium) }

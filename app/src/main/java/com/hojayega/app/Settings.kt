@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import com.hojayega.app.audio.WakeName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.security.KeyStore
@@ -34,6 +35,18 @@ class Settings(private val context: Context) {
     var speakReplies: Boolean
         get() = prefs.getBoolean("speak", true)
         set(value) = prefs.edit { putBoolean("speak", value) }
+
+    private val listening = MutableStateFlow(prefs.getBoolean("wakeOn", false))
+    val wakeOn: StateFlow<Boolean> = listening
+    fun setWakeOn(on: Boolean) { listening.value = on; prefs.edit { putBoolean("wakeOn", on) } }
+
+    private val chosenName = MutableStateFlow(WakeName.entries.find { it.name == prefs.getString("wakeName", null) } ?: WakeName.JAYA)
+    val wakeName: StateFlow<WakeName> = chosenName
+    fun setWakeName(name: WakeName) { chosenName.value = name; prefs.edit { putString("wakeName", name.name) } }
+
+    /** How the user says a wake-up name, in the detector's own sound alphabet. */
+    fun wakeSounds(name: WakeName): Set<String> = name.plausible(prefs.getStringSet("wakeSounds-$name", null).orEmpty())
+    fun learnWakeSounds(name: WakeName, sounds: Set<String>) = prefs.edit { putStringSet("wakeSounds-$name", sounds) }
 
     private val chosenTheme = MutableStateFlow(ThemeMode.entries.find { it.name == prefs.getString("theme", null) } ?: ThemeMode.SYSTEM)
     val theme: StateFlow<ThemeMode> = chosenTheme

@@ -17,30 +17,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
-/** The Stop button and approval card that float above other apps while a task runs. */
+/** The approval card that floats above other apps while a task runs. */
 class Overlay(private val service: AccessibilityService) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
     private val dark get() = App.of(service).settings.isDark
-    private var stopButton: Button? = null
     private var card: View? = null
 
-    suspend fun showStop(onStop: () -> Unit) = withContext(Dispatchers.Main) {
-        if (stopButton != null) return@withContext
-        val button = Button(service).apply {
-            text = "■ Stop"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = rounded(BRAND, 24)
-            setOnClickListener { onStop() }
-        }
-        windows.addView(button, params(LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { y = dp(48); x = dp(12) })
-        stopButton = button
-    }
-
     fun hide() {
-        listOfNotNull(stopButton, card).forEach { runCatching { windows.removeView(it) } }
-        stopButton = null
+        card?.let { runCatching { windows.removeView(it) } }
         card = null
     }
 
@@ -48,8 +33,7 @@ class Overlay(private val service: AccessibilityService) {
     suspend fun ask(title: String, body: String): Boolean = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             fun close(answer: Boolean?) {
-                card?.let { runCatching { windows.removeView(it) } }
-                card = null
+                hide()
                 if (answer != null && cont.isActive) cont.resume(answer)
             }
             val view = LinearLayout(service).apply {

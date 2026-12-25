@@ -8,19 +8,25 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /** Reads the current screen and performs taps, typing and scrolling. It does nothing unless a task asks it to. */
 class PhoneControlService : AccessibilityService() {
     @Volatile private var lastChange = 0L
+    private val scope = MainScope()
     lateinit var overlay: Overlay
         private set
 
     override fun onServiceConnected() {
         overlay = Overlay(this)
-        instance = this
+        running.value = this
+        scope.launch { Bubble(this@PhoneControlService).run() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -30,7 +36,8 @@ class PhoneControlService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (instance === this) instance = null
+        if (instance === this) running.value = null
+        scope.cancel()
         if (::overlay.isInitialized) overlay.hide()
         super.onDestroy()
     }
@@ -136,7 +143,7 @@ class PhoneControlService : AccessibilityService() {
 
     companion object {
         /** The running service, or null while the user has it switched off. */
-        @Volatile var instance: PhoneControlService? = null
-            private set
+        val running = MutableStateFlow<PhoneControlService?>(null)
+        val instance get() = running.value
     }
 }
