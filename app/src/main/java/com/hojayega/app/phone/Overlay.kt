@@ -11,6 +11,7 @@ import android.view.WindowManager.LayoutParams
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.hojayega.app.App
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -20,6 +21,7 @@ import kotlin.coroutines.resume
 class Overlay(private val service: AccessibilityService) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private val density = service.resources.displayMetrics.density
+    private val dark get() = App.of(service).settings.isDark
     private var stopButton: Button? = null
     private var card: View? = null
 
@@ -52,13 +54,13 @@ class Overlay(private val service: AccessibilityService) {
             }
             val view = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
-                background = rounded(Color.WHITE, 20)
+                background = rounded(if (dark) 0xFF1B2B41.toInt() else Color.WHITE, 24)
                 elevation = dp(12).toFloat()
                 setPadding(dp(20), dp(18), dp(20), dp(14))
                 addView(label(title, 18f, bold = true))
                 addView(label(body, 16f, bold = false).apply { setPadding(0, dp(8), 0, dp(12)) })
                 addView(LinearLayout(service).apply {
-                    addView(choice("No, stop", Color.DKGRAY) { close(false) }, weight())
+                    addView(choice("No, stop", 0xFF4C5E73.toInt()) { close(false) }, weight())
                     addView(choice("Yes, do it", BRAND) { close(true) }, weight())
                 })
             }
@@ -72,7 +74,7 @@ class Overlay(private val service: AccessibilityService) {
         text = value
         textSize = size
         maxLines = 12
-        setTextColor(Color.BLACK)
+        setTextColor(if (dark) 0xFFE3ECF6.toInt() else 0xFF122033.toInt())
         if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
 
@@ -80,7 +82,7 @@ class Overlay(private val service: AccessibilityService) {
         text = value
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = rounded(color, 14)
+        background = rounded(color, 26)
         filterTouchesWhenObscured = true // ignore taps if another app draws over this card
         setOnClickListener { onClick() }
     }
@@ -93,5 +95,5 @@ class Overlay(private val service: AccessibilityService) {
         LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
     ).apply { gravity = position }
 
-    private companion object { const val BRAND = 0xFF3B2BDB.toInt() }
+    private companion object { const val BRAND = 0xFF1F5FA8.toInt() }
 }

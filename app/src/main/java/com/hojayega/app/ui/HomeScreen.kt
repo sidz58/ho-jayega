@@ -5,25 +5,29 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.hojayega.app.App
@@ -34,19 +38,29 @@ import com.hojayega.app.audio.Recorder
 import kotlinx.coroutines.launch
 import java.io.File
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val assistant = App.of(context).assistant
     val state by assistant.ui.collectAsState()
+    // Only the change between silent and speaking redraws the screen. The orb reads the loudness itself.
+    val voice = assistant.voice.collectAsState()
+    val speaking by remember { derivedStateOf { voice.value != null } }
     val scope = rememberCoroutineScope()
     val recorder = remember { Recorder() }
-    val level by recorder.level.collectAsState()
     var recording by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var text by rememberSaveable { mutableStateOf("") }
     var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val idle = state.busy == null && !recording
+    val free = state.busy == null && !recording
+    val mood = when {
+        recording -> Mood.LISTENING
+        state.busy != null -> Mood.THINKING
+        speaking -> Mood.SPEAKING
+        else -> Mood.IDLE
+    }
 
     val camera = rememberLauncherForActivityResult(TakePicture()) { taken -> if (taken) photo?.let(assistant::readDocument) }
     val files = rememberLauncherForActivityResult(OpenDocument()) { it?.let(assistant::readDocument) }
@@ -73,47 +87,51 @@ fun HomeScreen() {
     val list = rememberLazyListState()
     LaunchedEffect(state.lines.size) { if (state.lines.isNotEmpty()) list.animateScrollToItem(state.lines.lastIndex) }
 
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.lines.isEmpty()) item { Welcome { text = it } }
-            items(state.lines) { LineView(it) }
-        }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val empty = state.lines.isEmpty()
+        val orbSize by animateDpAsState(if (empty) minOf(260.dp, maxHeight * 0.38f) else minOf(168.dp, maxHeight * 0.26f), label = "orb size")
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (empty) Greeting(Modifier.weight(1f))
+            else LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, contentPadding = PaddingValues(20.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(state.lines) { LineView(it) }
+            }
 
-        Column(
-            Modifier.fillMaxWidth().background(Ink, RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).navigationBarsPadding().padding(16.dp),
-            Arrangement.spacedBy(12.dp),
-        ) {
-            state.shared?.let { SharedNote(it, assistant::clearShared) }
-            problem?.let { Text(it, color = Marigold, style = MaterialTheme.typography.bodyMedium) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DockAction("Scan bill", idle, Modifier.weight(1f)) {
-                    val file = File(context.cacheDir, "photos").apply { mkdirs() }.resolve("document.jpg")
-                    photo = FileProvider.getUriForFile(context, "com.hojayega.app.files", file).also(camera::launch)
-                }
-                MicButton(recording, state.busy != null, level) {
-                    when {
-                        state.busy != null -> assistant.stop()
-                        recording -> recorder.stop()
-                        context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED -> record()
-                        else -> microphone.launch(RECORD_AUDIO)
+            // The keyboard needs the room, so the orb steps aside while the user types.
+            AnimatedVisibility(!WindowInsets.isImeVisible || !free) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    VoiceOrb(mood, { if (recording) recorder.level.value else voice.value ?: 0f }, Modifier.size(orbSize)) {
+                        when {
+                            recording -> recorder.stop()
+                            state.busy != null -> assistant.stop()
+                            context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED -> record()
+                            else -> microphone.launch(RECORD_AUDIO)
+                        }
+                    }
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when (mood) {
+                                Mood.IDLE -> "Tap and speak"
+                                Mood.LISTENING -> "सुन रही हूँ… tap when done"
+                                Mood.THINKING -> "${state.busy}… tap to stop"
+                                Mood.SPEAKING -> "Speaking… tap to reply"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
+                        )
+                        if (mood == Mood.SPEAKING) IconButton(assistant::quiet) { LucideIcon(R.drawable.ic_volume_x, "Stop the voice") }
                     }
                 }
-                DockAction("Open file", idle, Modifier.weight(1f)) { files.launch(arrayOf("image/*", "application/pdf")) }
             }
-            Text(
-                state.busy?.let { "$it… tap to stop" } ?: if (recording) "सुन रही हूँ… tap when done" else "Tap and speak",
-                Modifier.align(Alignment.CenterHorizontally), color = Color.White, style = MaterialTheme.typography.labelMedium,
-            )
-            TextField(
-                text, { text = it }, Modifier.fillMaxWidth(), maxLines = 4, shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("या यहाँ type करें") },
-                trailingIcon = {
-                    TextButton({ assistant.ask(text.trim()); text = "" }, enabled = text.isNotBlank() && idle) { Text("Go") }
+
+            problem?.let { Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            if (empty && !WindowInsets.isImeVisible) Examples { text = it }
+            Composer(
+                text, { text = it }, free, state.shared, assistant::clearShared,
+                onScan = {
+                    val file = File(context.cacheDir, "photos").apply { mkdirs() }.resolve("document.jpg")
+                    photo = FileProvider.getUriForFile(context, "com.hojayega.app.files", file).also(camera::launch)
                 },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                ),
+                onFile = { files.launch(arrayOf("image/*", "application/pdf")) },
+                onSend = { focus.clearFocus(); problem = null; assistant.ask(text.trim()); text = "" },
             )
         }
     }
@@ -121,7 +139,7 @@ fun HomeScreen() {
     state.approval?.let { approval ->
         AlertDialog(
             onDismissRequest = { approval.answer.complete(false) },
-            containerColor = Color.White,
+            icon = { LucideIcon(R.drawable.ic_shield_check) },
             title = { Text(approval.title, style = MaterialTheme.typography.titleLarge) },
             text = { Text(approval.body, style = MaterialTheme.typography.bodyLarge) },
             confirmButton = { Button({ approval.answer.complete(true) }) { Text("Yes, do it") } },
@@ -130,75 +148,94 @@ fun HomeScreen() {
     }
 }
 
-/** The one loud thing on screen. Its rings follow the loudness of the user's voice. */
 @Composable
-private fun MicButton(recording: Boolean, busy: Boolean, level: Float, onClick: () -> Unit) {
-    val loudness by animateFloatAsState(if (recording) 0.25f + level * 0.75f else 0f, label = "loudness")
-    Box(
-        Modifier.size(128.dp).drawBehind {
-            for (ring in 1..3) drawCircle(Marigold.copy(alpha = 0.32f / ring), radius = 44.dp.toPx() + 20.dp.toPx() * loudness * ring / 3)
-        },
-        Alignment.Center,
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(104.dp), color = Marigold, strokeWidth = 5.dp)
-        FilledIconButton(onClick, Modifier.size(88.dp), shape = CircleShape, colors = IconButtonDefaults.filledIconButtonColors(Marigold, Ink)) {
-            val (icon, label) = when {
-                busy -> R.drawable.ic_stop to "Stop"
-                recording -> R.drawable.ic_check to "Finish speaking"
-                else -> R.drawable.ic_mic to "Speak"
+fun LucideIcon(@DrawableRes icon: Int, description: String? = null, modifier: Modifier = Modifier.size(24.dp), tint: Color = LocalContentColor.current) =
+    Icon(painterResource(icon), description, modifier, tint)
+
+@Composable
+private fun Greeting(modifier: Modifier) = Column(
+    modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+    Arrangement.Center, Alignment.CenterHorizontally,
+) {
+    Text("बोलिए, हो जाएगा।", color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall)
+    Text("Hindi, Hinglish or English", Modifier.padding(top = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+}
+
+private val examples = listOf(
+    R.drawable.ic_alarm_clock to "Kal subah 6 baje utha dena",
+    R.drawable.ic_clipboard_list to "Mera kya kya pending hai?",
+    R.drawable.ic_message_circle to "Mummy ko WhatsApp karo ki main late ho jaunga",
+    R.drawable.ic_list_todo to "Doodh lana to-do list me daal do",
+    R.drawable.ic_shopping_cart to "Blinkit pe doodh cart me daal do",
+)
+
+@Composable
+private fun Examples(onPick: (String) -> Unit) = Row(
+    // Cards share the height of the tallest one, so large text settings are not cut off.
+    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).height(IntrinsicSize.Max),
+    Arrangement.spacedBy(10.dp),
+) {
+    for ((icon, example) in examples) {
+        Surface({ onPick(example) }, Modifier.width(196.dp).fillMaxHeight(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) {
+                LucideIcon(icon, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                Text(example, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             }
-            Icon(painterResource(icon), label, Modifier.size(40.dp))
         }
     }
 }
 
 @Composable
-private fun DockAction(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) =
-    TextButton(onClick, modifier, enabled, colors = ButtonDefaults.textButtonColors(contentColor = Color.White, disabledContentColor = Color(0xFF7D79A3))) { Text(label) }
-
-@Composable
-private fun SharedNote(text: String, onRemove: () -> Unit) = Row(
-    Modifier.fillMaxWidth().background(Color(0xFF2C2763), RoundedCornerShape(14.dp)).padding(start = 14.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Text(text, Modifier.weight(1f).padding(vertical = 8.dp), Color.White, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-    TextButton(onRemove, colors = ButtonDefaults.textButtonColors(contentColor = Marigold)) { Text("Remove") }
-}
-
-@Composable
-private fun Welcome(onPick: (String) -> Unit) = Column {
-    Text("बोलिए,\nहो जाएगा।", style = MaterialTheme.typography.displaySmall, color = Indigo)
-    Text("Hindi, Hinglish or English. Try one of these:", Modifier.padding(top = 8.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyLarge)
-    listOf(
-        "Kal subah 6 baje utha dena",
-        "Mummy ko WhatsApp karo ki main late ho jaunga",
-        "Doodh lana to-do list me daal do",
-        "Mera kya kya pending hai?",
-        "Blinkit pe doodh cart me daal do",
-    ).forEach { example ->
-        Text(
-            example,
-            Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)
-                .clickable { onPick(example) }.padding(horizontal = 16.dp, vertical = 13.dp),
-            style = MaterialTheme.typography.bodyLarge,
-        )
+private fun Composer(
+    text: String, onText: (String) -> Unit, free: Boolean, shared: String?, onRemoveShared: () -> Unit,
+    onScan: () -> Unit, onFile: () -> Unit, onSend: () -> Unit,
+) = Surface(Modifier.fillMaxWidth().padding(16.dp, 12.dp), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Column {
+        shared?.let {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                LucideIcon(R.drawable.ic_file_text, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                Text(it, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                IconButton(onRemoveShared) { LucideIcon(R.drawable.ic_x, "Remove") }
+            }
+        }
+        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
+            IconButton(onScan, Modifier.padding(vertical = 4.dp), free) { LucideIcon(R.drawable.ic_camera, "Scan bill") }
+            IconButton(onFile, Modifier.padding(vertical = 4.dp), free) { LucideIcon(R.drawable.ic_paperclip, "Open file") }
+            TextField(
+                text, onText, Modifier.weight(1f), maxLines = 4,
+                placeholder = { Text("या यहाँ type करें", maxLines = 1) },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+            FilledIconButton(onSend, Modifier.padding(4.dp), text.isNotBlank() && free) { LucideIcon(R.drawable.ic_arrow_up, "Send") }
+        }
     }
 }
 
 @Composable
-private fun LineView(line: Line) = when (line.who) {
-    Who.STEP -> Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = Leaf)
-        Spacer(Modifier.width(10.dp))
-        Text(line.text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+private fun LineView(line: Line) {
+    val colors = MaterialTheme.colorScheme
+    when (line.who) {
+        Who.STEP -> Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            LucideIcon(R.drawable.ic_circle_check, null, Modifier.size(18.dp), colors.tertiary)
+            Text(line.text, Modifier.padding(start = 10.dp), colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        Who.USER -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
+            Bubble(line.text, colors.primary, colors.onPrimary, RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp))
+        }
+        Who.ASSISTANT -> Bubble(line.text, colors.surfaceContainerHigh, colors.onSurface, RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp))
+        Who.ERROR -> Row(
+            Modifier.fillMaxWidth().background(colors.errorContainer, MaterialTheme.shapes.medium).padding(16.dp),
+            Arrangement.spacedBy(12.dp),
+        ) {
+            LucideIcon(R.drawable.ic_circle_alert, null, Modifier.size(22.dp), colors.onErrorContainer)
+            Text(line.text, color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+        }
     }
-    Who.USER -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-        Text(line.text, Modifier.widthIn(max = 300.dp).background(Indigo, RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp)).padding(16.dp, 11.dp), Color.White, style = MaterialTheme.typography.bodyLarge)
-    }
-    Who.ASSISTANT -> Text(line.text, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleLarge)
-    Who.ERROR -> Text(
-        line.text,
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(16.dp)).padding(14.dp),
-        MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium,
-    )
 }
+
+@Composable
+private fun Bubble(text: String, background: Color, color: Color, shape: RoundedCornerShape) =
+    Text(text, Modifier.widthIn(max = 320.dp).background(background, shape).padding(18.dp, 12.dp), color, style = MaterialTheme.typography.bodyLarge)

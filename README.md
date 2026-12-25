@@ -36,6 +36,8 @@ voice / text / photo -> Saaras or Document AI -> Sarvam 105B picks a tool -> pho
 
 Built-in Android actions are used first because they are fast and reliable. For other apps, an accessibility service turns the screen into numbered text, such as `[3] button "Add"`, and the model chooses what to tap.
 
+The home screen's microphone button shows what the agent is doing. It breathes when idle, ripples with your voice while listening, orbits while thinking, and moves with Bulbul's voice while speaking. It is drawn in Jetpack Compose (`VoiceOrb`), and stays still if Android's animations are turned off. The app has light and dark themes.
+
 ## Safety
 
 - Calls, WhatsApp messages and deletions through the agent always need your approval. The card shows exactly what will happen.
@@ -74,3 +76,7 @@ The on-device tests use scripted model replies and a fake Sarvam server, and ope
 - Voice requests can be up to 28 seconds long.
 - Reminders can arrive a few minutes late, because Android groups them to save battery.
 - Android hides permission prompts and some secure pages from the agent, so you handle those yourself.
+
+## Credits
+
+Icons are from [Lucide](https://lucide.dev). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

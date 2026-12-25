@@ -1,18 +1,24 @@
 package com.hojayega.app
 
+import android.app.UiModeManager
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 /** App settings. The Sarvam key is encrypted with a key that never leaves Android Keystore. */
-class Settings(context: Context) {
+class Settings(private val context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     @Volatile var apiKey: String = runCatching { decrypt(prefs.getString("key", null)) }.getOrDefault("")
@@ -28,6 +34,29 @@ class Settings(context: Context) {
     var speakReplies: Boolean
         get() = prefs.getBoolean("speak", true)
         set(value) = prefs.edit { putBoolean("speak", value) }
+
+    private val chosenTheme = MutableStateFlow(ThemeMode.entries.find { it.name == prefs.getString("theme", null) } ?: ThemeMode.SYSTEM)
+    val theme: StateFlow<ThemeMode> = chosenTheme
+
+    fun setTheme(mode: ThemeMode) {
+        chosenTheme.value = mode
+        prefs.edit { putString("theme", mode.name) }
+        // Tells Android too, so the launch screen matches. Older versions only have the in-app colours.
+        if (Build.VERSION.SDK_INT >= 31) context.getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (mode) {
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
+    }
+
+    /** For the floating card, which is drawn outside Compose. */
+    val isDark: Boolean
+        get() = when (theme.value) {
+            ThemeMode.SYSTEM -> context.resources.configuration.isNightModeActive
+            else -> theme.value == ThemeMode.DARK
+        }
 
     private fun secret(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

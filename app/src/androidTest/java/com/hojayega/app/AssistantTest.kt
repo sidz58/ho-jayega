@@ -101,6 +101,31 @@ class AssistantTest {
         photo.delete()
     }
 
+    @Test fun speechKeepsPlayingAfterTheTaskAndCanBeStopped() = runBlocking {
+        // Two seconds of a steady tone, so the loudness is above zero throughout.
+        val tone = Recorder.wav(ByteArray(64_000) { if (it % 4 == 1) 0x20 else if (it % 4 == 3) 0xE0.toByte() else 0 })
+        val normal = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.url.encodedPath != "/text-to-speech") normal.dispatch(request)
+                else MockResponse(body = """{"audios":["${Base64.getEncoder().encodeToString(tone)}"]}""")
+        }
+        replies += says("हो गया।")
+        replies += says("फिर हो गया।")
+        val assistant = Assistant(app)
+        assistant.ask("hello")
+        withTimeout(10_000) { assistant.voice.first { it != null && it > 0.5f } }
+        withTimeout(1_000) { assistant.ui.first { it.busy == null } }
+        assertNotNull("still speaking once the task is over", assistant.voice.value)
+        withTimeout(5_000) { assistant.voice.first { it == null } } // ends by itself
+
+        assistant.ask("again")
+        withTimeout(10_000) { assistant.voice.first { it != null } }
+        assistant.quiet()
+        withTimeout(500) { assistant.voice.first { it == null } }
+        assertTrue(assistant.ui.value.lines.none { it.who == Who.ERROR })
+    }
+
     @Test fun serverErrorsReachTheUser() {
         server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(code = 402, body = "{}") }
         val assistant = Assistant(app)

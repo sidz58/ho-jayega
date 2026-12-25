@@ -33,6 +33,9 @@ class Assistant(private val app: App) {
     private val state = MutableStateFlow(AssistantState())
     val ui: StateFlow<AssistantState> = state
     private var job: Job? = null
+    private var speech: Job? = null
+    /** Loudness of the reply being spoken, from 0 to 1, or null when nothing is playing. */
+    val voice: StateFlow<Float?> = player.level
 
     private val gate = SafetyGate { action ->
         app.sarvam.yesProbability(
@@ -66,13 +69,13 @@ class Assistant(private val app: App) {
     fun clearShared() = state.update { it.copy(shared = null) }
 
     fun stop() {
-        player.stop()
+        quiet()
         val running = job?.takeIf { it.isActive } ?: return
         running.cancel()
         say(Who.STEP, "Stopped")
     }
 
-    fun quiet() = player.stop()
+    fun quiet() { speech?.cancel() }
 
     fun clear() {
         stop()
@@ -98,20 +101,28 @@ class Assistant(private val app: App) {
         }
         say(Who.ASSISTANT, answer)
         if (app.settings.speakReplies) {
-            busy("Speaking")
-            try {
-                player.play(app.sarvam.speak(answer))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                say(Who.ERROR, "The reply could not be spoken: ${e.message}")
-            }
+            busy("Getting the voice ready")
+            orSay { speakAloud(app.sarvam.speak(answer)) }
         }
+    }
+
+    /** Plays on its own job, so the user can already make the next request while the reply is spoken. */
+    private suspend fun speakAloud(wav: ByteArray) {
+        speech?.cancelAndJoin()
+        speech = scope.launch { orSay { player.play(wav) } }
+    }
+
+    private suspend fun orSay(speaking: suspend () -> Unit) = try {
+        speaking()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        say(Who.ERROR, "The reply could not be spoken: ${e.message}")
     }
 
     private fun start(label: String, work: suspend () -> Unit) {
         if (job?.isActive == true) return
-        player.stop()
+        quiet()
         busy(label)
         job = scope.launch {
             try {

@@ -14,6 +14,7 @@ keystore.properties
 # Local notes and agent tooling
 HACKATHON_CONTEXT.md
 NOTES.md
+IDEAS.md
 .agents/
 .claude/
 skills-lock.json

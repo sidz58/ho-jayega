@@ -11,34 +11,53 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import com.hojayega.app.App
+import com.hojayega.app.R
+import com.hojayega.app.ThemeMode
 
+private class Tab(val name: String, val label: String, val icon: Int)
+private val tabs = listOf(
+    Tab("Ho Jayega", "Home", R.drawable.ic_house),
+    Tab("To-dos", "To-dos", R.drawable.ic_list_todo),
+    Tab("Settings", "Settings", R.drawable.ic_settings),
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 class MainActivity : ComponentActivity() {
     private var tab by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.dark(0))
         tab = savedInstanceState?.getInt("tab") ?: if (App.of(this).settings.apiKey.isEmpty()) 2 else 0
         if (savedInstanceState == null) receiveShare(intent)
         setContent {
-            HoJayegaTheme {
-                Scaffold(topBar = {
-                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
-                        listOf("Ho Jayega", "To-dos", "Settings").forEachIndexed { i, name ->
-                            TextButton(
-                                { tab = i }, Modifier.semantics { selected = tab == i },
-                                colors = ButtonDefaults.textButtonColors(if (tab == i) Ink else Color.Transparent, if (tab == i) Color.White else Ink),
-                            ) { Text(name) }
+            val settings = App.of(this).settings
+            val dark = settings.theme.collectAsState().value.isDark()
+            DisposableEffect(dark) {
+                val bars = SystemBarStyle.auto(0, 0) { dark }
+                enableEdgeToEdge(bars, bars)
+                onDispose {}
+            }
+            HoJayegaTheme(dark) {
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            { Text(tabs[tab].name, style = MaterialTheme.typography.titleLarge) },
+                            actions = {
+                                IconButton({ settings.setTheme(if (dark) ThemeMode.LIGHT else ThemeMode.DARK) }) {
+                                    if (dark) LucideIcon(R.drawable.ic_sun, "Switch to light mode") else LucideIcon(R.drawable.ic_moon, "Switch to dark mode")
+                                }
+                            },
+                        )
+                    },
+                    bottomBar = {
+                        if (!WindowInsets.isImeVisible) NavigationBar {
+                            tabs.forEachIndexed { i, it -> NavigationBarItem(tab == i, { tab = i }, { LucideIcon(it.icon) }, label = { Text(it.label) }) }
                         }
-                    }
-                }) { padding ->
-                    Box(Modifier.padding(top = padding.calculateTopPadding()).imePadding().fillMaxSize()) {
+                    },
+                ) { padding ->
+                    Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
                         when (tab) {
                             0 -> HomeScreen()
                             1 -> TasksScreen()

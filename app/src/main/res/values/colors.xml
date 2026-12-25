@@ -1,1 +1,4 @@
-<resources><color name="brand">#FF3B2BDB</color></resources>
+<resources>
+    <color name="brand">#FF1F5FA8</color>
+    <color name="window">#FFF4F8FD</color>
+</resources>
