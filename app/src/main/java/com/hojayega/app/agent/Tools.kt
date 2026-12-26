@@ -55,7 +55,8 @@ object Tools {
         - Use the dedicated tools first. Use open_app, tap, type_text and scroll only when no dedicated tool fits.
         - Element numbers change on every screen, so use only the newest ones.
         - Say something is done only if a tool result says so. If a step failed or was declined, say so plainly and do not retry it.
-        - End a reply with a question only when you need the answer to go on, because the microphone then opens by itself.
+        - End a reply with a question only when you need the answer to go on, because the microphone then opens by itself. Never ask whether they need anything else.
+        - When the user thanks you, needs nothing more or wants to end the conversation, e.g. "bas", "nahi, kuch nahi" or "bye", say a goodbye of a few words with no question, and use no tool.
         - "Isko", "ye" or "this" means the shared item, document or subject mentioned most recently.
         - set_alarm only covers the next 24 hours. For a later date, use add_task with a due time, which sends a reminder.
         - Shopping: search, choose the closest match, add it to the cart, then stop and tell the user it is ready to review. Never order or pay.

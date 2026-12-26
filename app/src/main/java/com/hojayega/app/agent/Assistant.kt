@@ -129,8 +129,14 @@ class Assistant(private val app: App) {
     }
 
     /** Prism decides whether a pause was only a pause. If it is slow or unavailable, the request is sent as it is. */
-    private suspend fun soundsUnfinished(words: String) = try {
-        withTimeout(1_200) { app.sarvam.yesProbability(buildJsonObject { put("said", words) }, UNFINISHED_QUESTION) } > 0.7
+    private suspend fun soundsUnfinished(words: String) = judge(UNFINISHED_QUESTION) { put("said", words) }
+
+    /** Whether the user was ending the conversation, so that a polite question in [reply] must not open the microphone again. */
+    private suspend fun saidGoodbye(words: String, reply: String) = judge(GOODBYE_QUESTION) { put("said", words); put("reply", reply) }
+
+    /** Prism's answer to a yes or no question. It counts as no when Prism is slow or unavailable. */
+    private suspend fun judge(question: String, about: JsonObjectBuilder.() -> Unit) = try {
+        withTimeout(1_200) { app.sarvam.yesProbability(buildJsonObject(about), question) } > 0.7
     } catch (e: TimeoutCancellationException) {
         false
     } catch (e: IOException) {
@@ -191,6 +197,7 @@ class Assistant(private val app: App) {
             if (!answer.isQuestion() || !mayListen()) return
             waiting = true
             state.update { it.copy(busy = null) }
+            if (saidGoodbye(words, answer)) return // the voice still finishes
             speech?.join()
             words = hear() ?: return // no answer is fine, too
             waiting = false
@@ -291,6 +298,10 @@ class Assistant(private val app: App) {
         const val UNFINISHED_QUESTION =
             "`said` is a spoken request to a phone assistant, in Hindi, Hinglish or English. Does it clearly break off in the " +
                 "middle, so that the speaker must still say more, as in \"Mummy ko bolo ki\"? Short but complete requests do not count."
+        const val GOODBYE_QUESTION =
+            "`said` is what a user told a phone assistant in Hindi, Hinglish or English, and `reply` is its answer. Did the user only end the " +
+                "conversation, as in \"thank you\", \"bas\", \"band karo\", \"nahi, kuch nahi\" or \"bye\"? It is no if they also asked for " +
+                "something, or if `reply` asks for a detail it needs for a task."
         val KEYTERMS = listOf("WhatsApp", "Blinkit", "Zepto", "Swiggy", "Zomato", "Amazon", "Flipkart", "YouTube", "Google Maps", "to-do list", "alarm", "reminder", "Ho Jayega")
     }
 }

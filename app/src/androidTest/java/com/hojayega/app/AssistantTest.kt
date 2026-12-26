@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import mockwebserver3.*
 import okhttp3.WebSocket
@@ -40,6 +41,8 @@ class AssistantTest {
     private val realMic = app.mic
     private val chats = mutableListOf<String>()
     private val replies = ArrayDeque<String>()
+    /** Prism's answer when it is asked whether the user ended the conversation. */
+    private var goodbye = 0.1
     private val before = app.tasks.tasks.value.map { it.id }
 
     @Before fun start() {
@@ -56,7 +59,10 @@ class AssistantTest {
                             webSocket.send("""{"event":"transcript.final","text":"Doodh lana to-do list me daal do"}""")
                         }
                     }).build()
-                    "/v2/systemone" -> """{"answers":{"q":{"noul":0.1}}}"""
+                    "/v2/systemone" -> {
+                        val about = Json.parseToJsonElement(request.body!!.utf8()).jsonObject["state"]!!.jsonObject
+                        """{"answers":{"q":{"noul":${if ("reply" in about) goodbye else 0.1}}}}"""
+                    }
                     "/v2/chat/completions" -> { chats += request.body!!.utf8(); replies.removeFirst() }
                     "/text-to-speech" -> """{"audios":["${Base64.getEncoder().encodeToString(Recorder.wav(ByteArray(8_000)))}"]}"""
                     "/doc-ai/v1/job/extract" -> """{"job_id":"j","status":"accepted","run_id":"r"}"""
@@ -109,6 +115,38 @@ class AssistantTest {
         runBlocking { delay(1_500) }
         val shot = File(app.getExternalFilesDir(null), "conversation.png")
         shot.outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assistant.clear()
+    }
+
+    /** Opens the app, because the microphone only opens by itself while the user can see it. */
+    private fun openApp() {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.RECORD_AUDIO)
+        instrumentation.targetContext.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        runBlocking { withTimeout(10_000) { app.visible.first { it } } }
+    }
+
+    @Test fun aQuestionOpensTheMicrophone() = runBlocking {
+        openApp()
+        replies += says("कौन सी list में?")
+        replies += says("हो गया।")
+        val assistant = Assistant(app)
+        assistant.ask("Doodh likh lo")
+        withTimeout(15_000) { assistant.ui.first { state -> state.busy == null && state.lines.count { it.who == Who.ASSISTANT } == 2 } }
+        assertEquals("Doodh lana to-do list me daal do", assistant.ui.value.lines[2].text)
+        assistant.clear()
+    }
+
+    @Test fun goodbyeEndsTheConversation() = runBlocking {
+        openApp()
+        goodbye = 0.9
+        replies += says("आपका स्वागत है। और कुछ मदद चाहिए?")
+        val assistant = Assistant(app)
+        assistant.ask("Thank you, bas")
+        withTimeout(10_000) { assistant.ui.first { it.lines.lastOrNull()?.who == Who.ASSISTANT } }
+        assertNull("the microphone stays closed", withTimeoutOrNull(4_000) { assistant.ui.first { it.hearing != null } })
+        assertNull(assistant.ui.value.busy)
+        assertEquals(listOf(Who.USER, Who.ASSISTANT), assistant.ui.value.lines.map { it.who })
+        assertEquals(1, chats.size)
         assistant.clear()
     }
 

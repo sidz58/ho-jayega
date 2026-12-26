@@ -22,7 +22,7 @@ enum class Choice(val label: String, val meaning: String) {
     LATER("Later", "they want to do it at another time, are not in the mood now, or nobody answered the call"),
     SKIP("Skip", "leave it as it is and go to the next one"),
     DROP("Drop it", "they never want to do it, so it can come off the list"),
-    STOP("Stop", "they want to stop going through the list for now");
+    STOP("Stop", "they want to stop going through the list for now, or to end the conversation");
 
     fun label(minutes: Int) = label.replace("%d", "$minutes")
 }
