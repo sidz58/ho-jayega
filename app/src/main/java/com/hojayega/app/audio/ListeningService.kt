@@ -68,7 +68,7 @@ class ListeningService : Service() {
         }
         scope.launch {
             val assistantFree = combine(app.assistant.ui, app.assistant.voice) { state, voice -> 
-                state.busy == null && state.hearing == null && state.round == null && voice == null
+                state.busy == null && state.hearing == null && state.round == null && state.call == null && voice == null
             }
             // Without phone control there is no bubble, so listening behind other apps would show nothing.
             val visible = combine(app.visible, PhoneControlService.running) { inApp, control -> inApp || control != null }

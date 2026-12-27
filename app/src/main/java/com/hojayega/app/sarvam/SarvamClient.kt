@@ -136,6 +136,33 @@ class SarvamClient(
         return Base64.getDecoder().decode(audio.jsonPrimitive.content)
     }
 
+    /** Instant voice cloning: saves a voice from a short recording and returns its id. */
+    suspend fun createVoice(wav: ByteArray, languageCode: String): String {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", "voice.wav", wav.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("name", "Ho Jayega me")
+            .addFormDataPart("language", languageCode)
+            .build()
+        return post("/voices/create", form)["data"]?.jsonObject?.text("voice_id")?.takeIf { it.isNotEmpty() }
+            ?: throw SarvamException(200, "Sarvam returned no voice")
+    }
+
+    /** [text] spoken in a saved cloned voice, as WAV. */
+    suspend fun speakAs(voiceId: String, text: String, languageCode: String): ByteArray {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("voice_id", voiceId)
+            .addFormDataPart("text", text.take(1_000))
+            .addFormDataPart("language_code", languageCode)
+            .build()
+        val audio = post("/voices/clone", form).text("audio_b64")
+        if (audio.isEmpty()) throw SarvamException(200, "Sarvam returned no audio")
+        return Base64.getDecoder().decode(audio)
+    }
+
+    suspend fun deleteVoice(voiceId: String) {
+        send(Request.Builder().url("$baseUrl/voices/delete/$voiceId").delete())
+    }
+
     /** Mayura: [text] in the language [code]. */
     suspend fun translate(text: String, code: String): String {
         val body = buildJsonObject {

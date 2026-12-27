@@ -17,6 +17,8 @@ data class Task(
     val done: Boolean = false,
     /** How often the user has moved this to a later time. */
     val postponed: Int = 0,
+    /** What the user said the last time they put it off. */
+    val excuse: String? = null,
 ) {
     val dueAt: LocalDateTime? get() = due?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 }
@@ -50,6 +52,11 @@ class TaskStore(private val file: File) {
         val task = old.copy(due = due.toString(), postponed = old.postponed + if (putOff) 1 else 0)
         save(state.value.map { if (it.id == id) task else it })
         return task
+    }
+
+    @Synchronized
+    fun setExcuse(id: Int, words: String) {
+        if (state.value.any { it.id == id }) save(state.value.map { if (it.id == id) it.copy(excuse = words.take(200)) else it })
     }
 
     @Synchronized

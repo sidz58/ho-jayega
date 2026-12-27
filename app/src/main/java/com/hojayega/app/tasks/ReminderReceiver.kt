@@ -78,7 +78,10 @@ class ReminderReceiver : BroadcastReceiver() {
             val due = store.pending().filter { it.dueAt?.isBefore(today) == true }
             if (due.isNotEmpty()) notify(context, 0, "आज के लिए ${due.size} काम", due.joinToString("\n") { it.text })
         } else {
-            store.pending().firstOrNull { it.id == id }?.let { notify(context, id, "ये काम pending है", it.text) }
+            val task = store.pending().firstOrNull { it.id == id } ?: return
+            val settings = App.of(context).settings
+            if (settings.futureCalls && (task.postponed >= 2 || task.excuse != null)) Calls.ring(context, id)
+            else notify(context, id, "ये काम pending है", task.text)
         }
     }
 

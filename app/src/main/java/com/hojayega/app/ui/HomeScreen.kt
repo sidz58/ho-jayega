@@ -134,6 +134,9 @@ fun HomeScreen() {
                 LucideIcon(R.drawable.ic_list_todo, null, Modifier.size(20.dp))
                 Text("Nipta do · $pending pending", Modifier.padding(start = 10.dp))
             }
+            if (round == null && free && pending > 0 && !WindowInsets.isImeVisible) TextButton({ context.startActivity(CallActivity.intent(context)) }) {
+                Text("कल वाला आप · Call me from tomorrow")
+            }
 
             problem?.let { Text(it, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             if (empty && !WindowInsets.isImeVisible) Examples { text = it }

@@ -260,6 +260,7 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
     }
 
     override suspend fun later(task: Task, words: String?) {
+        if (words != null) app.tasks.setExcuse(task.id, words)
         val now = LocalDateTime.now()
         val due = words?.let { timeMeant(task, it, now) } ?: Nipta.tomorrow(task, now)
         if (due == task.dueAt) return

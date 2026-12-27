@@ -1,5 +1,6 @@
 package com.hojayega.app
 
+import com.hojayega.app.sarvam.Language
 import com.hojayega.app.sarvam.SarvamClient
 import com.hojayega.app.sarvam.SarvamException
 import com.hojayega.app.sarvam.text
@@ -63,5 +64,23 @@ class SarvamClientTest {
         assertEquals("OK", client.chat(JsonArray(emptyList()), null).text("content"))
         reply("{}", 403)
         try { client.speak("hi"); fail() } catch (e: SarvamException) { assertTrue("API key" in e.message!!) }
+    }
+
+    @Test fun `a cloned voice is made and then used`() = runBlocking {
+        reply("""{"status":"success","data":{"voice_id":"svc-1"}}""")
+        assertEquals("svc-1", client.createVoice(byteArrayOf(1, 2), "hi-IN"))
+        assertEquals("/voices/create", server.takeRequest().url.encodedPath)
+        reply("""{"request_id":"r","audio_b64":"AQI="}""")
+        assertArrayEquals(byteArrayOf(1, 2), client.speakAs("svc-1", "kal", "hi-IN"))
+        val request = server.takeRequest()
+        assertEquals("/voices/clone", request.url.encodedPath)
+        assertTrue("svc-1" in request.body!!.utf8())
+    }
+
+    @Test fun `the script of a reply picks its language`() {
+        assertEquals(Language.TAMIL, Language.of("சரி, முடிந்தது"))
+        assertEquals(Language.HINDI, Language.of("ठीक है"))
+        assertEquals(Language.MARATHI, Language.of("ठीक आहे", Language.MARATHI))
+        assertNull(Language.of("theek hai"))
     }
 }

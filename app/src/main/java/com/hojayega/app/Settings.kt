@@ -38,6 +38,21 @@ class Settings(private val context: Context) {
         get() = Language.from(prefs.getString("language", null))
         set(value) = prefs.edit { if (value == null) remove("language") else putString("language", value.code) }
 
+    /** The user's own cloned voice, or null when they have not recorded one. */
+    var voiceId: String?
+        get() = prefs.getString("voice", null)
+        set(value) = prefs.edit { if (value == null) remove("voice") else putString("voice", value) }
+
+    /** False for a voice that was made elsewhere and pasted in. The app never deletes such a voice from Sarvam. */
+    var voiceMadeHere: Boolean
+        get() = prefs.getBoolean("voiceMadeHere", true)
+        set(value) = prefs.edit { putBoolean("voiceMadeHere", value) }
+
+    /** Whether "tomorrow's you" may ring without being asked. */
+    var futureCalls: Boolean
+        get() = prefs.getBoolean("futureCalls", false)
+        set(value) = prefs.edit { putBoolean("futureCalls", value) }
+
     var speakReplies: Boolean
         get() = prefs.getBoolean("speak", true)
         set(value) = prefs.edit { putBoolean("speak", value) }

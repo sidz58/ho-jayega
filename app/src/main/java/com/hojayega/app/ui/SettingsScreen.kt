@@ -94,6 +94,8 @@ fun SettingsScreen() {
 
         WakeSection(tick.let { context.has(RECORD_AUDIO) }, controlled)
 
+        FutureSection()
+
         Section(R.drawable.ic_volume_2, "Voice and contacts") {
             Row(Modifier.fillMaxWidth().toggleable(speak, role = Role.Switch) { speak = it; app.settings.speakReplies = it }, verticalAlignment = Alignment.CenterVertically) {
                 Text("Speak replies aloud", Modifier.weight(1f))
