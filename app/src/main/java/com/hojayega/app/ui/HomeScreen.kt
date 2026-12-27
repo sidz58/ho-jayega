@@ -171,7 +171,7 @@ private fun Greeting(modifier: Modifier) = Column(
     Arrangement.Center, Alignment.CenterHorizontally,
 ) {
     Text("बोलिए, हो जाएगा।", color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall)
-    Text("Hindi, Hinglish or English", Modifier.padding(top = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    Text("Hinglish, English and 10 Indian languages", Modifier.padding(top = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
 }
 
 private val examples = listOf(

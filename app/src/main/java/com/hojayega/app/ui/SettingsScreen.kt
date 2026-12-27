@@ -28,6 +28,8 @@ import com.hojayega.app.ThemeMode
 import com.hojayega.app.phone.PhoneControlService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.horizontalScroll
+import com.hojayega.app.sarvam.Language
 
 @Composable
 fun SettingsScreen() {
@@ -96,6 +98,13 @@ fun SettingsScreen() {
             Row(Modifier.fillMaxWidth().toggleable(speak, role = Role.Switch) { speak = it; app.settings.speakReplies = it }, verticalAlignment = Alignment.CenterVertically) {
                 Text("Speak replies aloud", Modifier.weight(1f))
                 Switch(speak, null)
+            }
+            Note("Reply language")
+            var language by remember { mutableStateOf(app.settings.language) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                (listOf(null) + Language.entries).forEach { option ->
+                    FilterChip(language == option, { language = option; app.settings.language = option }, { Text(option?.label ?: "Auto") })
+                }
             }
             OutlinedTextField(country, { value -> country = value.filter(Char::isDigit).take(3); if (country.isNotEmpty()) app.settings.countryCode = country },
                 label = { Text("Country code for contacts saved without one") }, singleLine = true, modifier = Modifier.fillMaxWidth())

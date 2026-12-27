@@ -1,5 +1,6 @@
 package com.hojayega.app.agent
 
+import com.hojayega.app.sarvam.Language
 import kotlinx.serialization.json.*
 import java.time.LocalDateTime
 
@@ -44,11 +45,11 @@ object Tools {
         tool("go_back", "Press the phone's Back button.")
     }
 
-    fun systemPrompt(now: LocalDateTime, pending: String) = """
+    fun systemPrompt(now: LocalDateTime, pending: String, language: Language? = null) = """
         You are Ho Jayega, an assistant that gets everyday tasks done on the user's Android phone.
         Now: $now (${now.dayOfWeek}), local time.
 
-        Language: reply in the language the user used. Write every Hindi word in Devanagari and keep English words in Latin letters, e.g. "आपका alarm set हो गया है". Replies are spoken aloud, so use one to three short sentences with no lists, markdown or emoji.
+        Language: ${language?.let { "always reply in ${it.label}" } ?: "reply in the language the user used"}. You know Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu. Write every Indian word in its own script and keep English words in Latin letters, e.g. "आपका alarm set हो गया है". Replies are spoken aloud, so use one to three short sentences with no lists, markdown or emoji.
 
         How to work:
         - Do the task instead of explaining how to do it. Ask a question only when a needed detail is missing or several contacts match.

@@ -48,12 +48,12 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
         val tasks = if (only != null) app.tasks.pending().filter { it.id == only } else Nipta.queue(app.tasks.pending(), now)
         val pending = app.tasks.pending().size
         Reminders.dismiss(app, only ?: 0)
-        if (tasks.isEmpty()) return assistant.reply(if (only != null) "ये काम पहले ही हो चुका है।" else "कुछ भी pending नहीं है!")
+        if (tasks.isEmpty()) return assistant.reply(assistant.localize(if (only != null) "ये काम पहले ही हो चुका है।" else "कुछ भी pending नहीं है!"))
         assistant.show(Round(1, tasks.size, tasks.first().text))
-        if (tasks.size > 1) assistant.reply("$pending काम pending हैं। " + if (pending > tasks.size) "पहले ${tasks.size} निपटाते हैं।" else "एक एक करके निपटाते हैं।")
+        if (tasks.size > 1) assistant.reply(assistant.localize("$pending काम pending हैं। " + if (pending > tasks.size) "पहले ${tasks.size} निपटाते हैं।" else "एक एक करके निपटाते हैं।"))
         val summary = Nipta(this).run(tasks)
         assistant.show(null)
-        assistant.reply(summary.text, aloud = !summary.ended)
+        assistant.reply(assistant.localize(summary.text), aloud = !summary.ended)
     }
 
     // What the user does on screen
@@ -144,7 +144,7 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
         val messages = buildJsonArray {
             add(AgentLoop.message("system", "You help someone start on a to-do they keep putting off. Call suggest_start. Fit the step and the minutes to this very to-do." +
                 if (tiny) " They are reluctant, so the step has to feel almost too easy. Unless they go out for it, give only about a third of the usual minutes." else ""))
-            add(AgentLoop.message("user", "To-do: ${task.text.untagged()}"))
+            add(AgentLoop.message("user", "To-do: ${task.text.untagged()}\nWrite the step in ${assistant.language.label}."))
         }
         return try {
             val args = arguments(app.sarvam.chat(messages, buildJsonArray { add(spec) }))
@@ -168,10 +168,11 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
     override suspend fun checkLater(task: Task, minutes: Int) {
         app.tasks.postpone(task.id, LocalDateTime.now().plusMinutes(minutes.toLong()).truncatedTo(ChronoUnit.MINUTES), counts = false)
             ?.let { Reminders.schedule(app, it) }
-        assistant.reply("बढ़िया! $minutes मिनट बाद पूछूँगी।")
+        assistant.reply(assistant.localize("बढ़िया! $minutes मिनट बाद पूछूँगी।"))
     }
 
     override suspend fun ask(question: String, choices: List<Choice>, minutes: Int): Reply? {
+        @Suppress("NAME_SHADOWING") val question = assistant.localize(question)
         val answer = CompletableDeferred<Reply>()
         for (old in listOf(typed, reopen)) while (old.tryReceive().isSuccess) Unit
         offered = choices
@@ -222,7 +223,7 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
         assistant.heard(words)
         val picked = pick(
             buildJsonObject { put("question", question); put("answer", words) },
-            "A phone assistant asked the user `question` about one of their to-dos. What does the user mean by `answer`, in Hindi, Hinglish or English?",
+            "A phone assistant asked the user `question` about one of their to-dos. What does the user mean by `answer`, in English or an Indian language?",
             (choices + Choice.STOP).associate { it.name to it.meaning } + (OTHER to "anything else, such as giving a detail, a problem, an excuse or a new request"),
         )
         return if (picked == null || picked == OTHER) Reply.Said(words) else Reply.Picked(Choice.valueOf(picked), words)

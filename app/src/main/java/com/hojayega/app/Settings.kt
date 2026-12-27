@@ -8,6 +8,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import com.hojayega.app.audio.WakeName
+import com.hojayega.app.sarvam.Language
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.security.KeyStore
@@ -31,6 +32,11 @@ class Settings(private val context: Context) {
     var countryCode: String
         get() = prefs.getString("country", null) ?: "91"
         set(value) = prefs.edit { putString("country", value.filter(Char::isDigit)) }
+
+    /** The language to reply in, or null to follow the user. */
+    var language: Language?
+        get() = Language.from(prefs.getString("language", null))
+        set(value) = prefs.edit { if (value == null) remove("language") else putString("language", value.code) }
 
     var speakReplies: Boolean
         get() = prefs.getBoolean("speak", true)

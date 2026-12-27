@@ -1,6 +1,6 @@
 # Ho Jayega (हो जाएगा)
 
-**The to-do list that empties itself.** An Android agent that gets everyday tasks done in Hindi, Hinglish or English. It remembers what you put off, then goes through it with you: it makes the calls, sends the messages and sets the alarms, and helps you start on what only you can do.
+**The to-do list that empties itself.** An Android agent that gets everyday tasks done in Hinglish, English and 10 Indian languages (Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu; most are not yet checked by a speaker). It remembers what you put off, then goes through it with you: it makes the calls, sends the messages and sets the alarms, and helps you start on what only you can do.
 
 Built for the Sarvam Year-End Hackathon, Resolution 5: *Stop Procrastinating*.
 
@@ -44,7 +44,8 @@ Start it by voice, with the **Nipta do** button, or with **Abhi nipta do** on a 
 | Sarvam 105B (`sarvam-105b`) | Planning and tool calling, first steps with a fitting time, and turning "kal subah" into a time | `SarvamClient.chat`, `AgentLoop`, `NiptaRound` |
 | Prism (`sarvam-prism`) | Sorting to-dos by who can do them, understanding your answer to a question, judging whether a tap needs your approval, and noticing that you paused mid-sentence | `SarvamClient.choose`, `SarvamClient.yesProbability`, `NiptaRound`, `SafetyGate` |
 | Document AI | Reading bills and notices | `SarvamClient.extract`, `BillReader` |
-| Bulbul (`bulbul:v4-flash`) | Speaking the reply | `SarvamClient.speak` |
+| Bulbul (`bulbul:v4-flash`) | Speaking the reply in 11 languages | `SarvamClient.speak`, `Language` |
+| Mayura (`mayura:v1`) | Translating the app's own questions into your language | `SarvamClient.translate` |
 
 ## How it works
 

@@ -26,6 +26,8 @@ class SafetyGate(private val risk: suspend (ScreenAction) -> Double) {
             return Decision.Block("'${action.label}' orders or pays. The user must do that step themselves.")
         }
         if (action.label.isBlank()) return Decision.Ask("This button has no label")
+        // The word lists below only know English, Hindi and a little Marathi.
+        if (action.label.any { it.isLetter() && it > '\u024F' && it !in '\u0900'..'\u097F' }) return Decision.Ask("This button is in a language the safety rules cannot read")
         if (SENSITIVE.containsMatchIn(action.label)) return Decision.Ask("This may send, share, delete or confirm something")
         val probability = try {
             risk(action)
@@ -66,7 +68,7 @@ class SafetyGate(private val risk: suspend (ScreenAction) -> Double) {
             RegexOption.IGNORE_CASE,
         )
         private val SENSITIVE = Regex(
-            "\\b(send|call|delete|remove|share|post|publish|submit|confirm|transfer|book|accept|allow|install|unsubscribe|log ?out|sign ?out|block|report)\\b|भेजें|भेजो|कॉल|हटाएं|मिटाएं|शेयर|साझा",
+            "\\b(send|call|delete|remove|share|post|publish|submit|confirm|transfer|book|accept|allow|install|unsubscribe|log ?out|sign ?out|block|report)\\b|भेजें|भेजो|पाठवा|हटवा|कॉल|हटाएं|मिटाएं|शेयर|साझा",
             RegexOption.IGNORE_CASE,
         )
         private val PAYMENT_SCREEN = Regex("\\b(upi pin|enter pin|cvv|card number|one[- ]time password)\\b", RegexOption.IGNORE_CASE)

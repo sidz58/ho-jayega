@@ -11,7 +11,7 @@ sealed interface Live {
     /** Words so far in the current sentence. They can still change. */
     data class Partial(val text: String) : Live
     /** A finished sentence, sent once the user has paused. */
-    data class Final(val text: String) : Live
+    data class Final(val text: String, val language: String = "") : Live
     data object Ended : Live
     /** The connection is no use any more. [rejected] means trying another way will not help either. */
     data class Failed(val error: SarvamException, val rejected: Boolean) : Live
@@ -33,7 +33,7 @@ internal class LiveSocket(private val explain: (Int, String) -> String, private 
             "session.begin" -> onEvent(Live.Ready)
             "vad.speech_start" -> onEvent(Live.SpeechStarted)
             "transcript.partial" -> onEvent(Live.Partial(message.text("text").trim()))
-            "transcript.final" -> onEvent(Live.Final(message.text("text").trim()))
+            "transcript.final" -> onEvent(Live.Final(message.text("text").trim(), message.text("language")))
             "session.end" -> onEvent(Live.Ended)
             "error" -> if (message["is_fatal"]?.jsonPrimitive?.booleanOrNull != false) {
                 val badKey = message.text("code") == "invalid_subscription_key"

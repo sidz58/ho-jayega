@@ -28,6 +28,10 @@ class SarvamClient(
         .callTimeout(120, TimeUnit.SECONDS)
         .build()
 
+    /** The language Saaras last heard. */
+    @Volatile var heard: Language? = null
+        private set
+
     /** Saaras: speech to text. Audio must be 30 seconds or shorter. */
     suspend fun transcribe(wav: ByteArray, keyterms: List<String> = emptyList()): String {
         val form = MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -39,7 +43,9 @@ class SarvamClient(
         if (terms.isNotEmpty()) {
             form.addFormDataPart("keyterms", JsonArray(terms.map(::JsonPrimitive)).toString())
         }
-        return post("/speech-to-text", form.build()).text("transcript").trim()
+        val reply = post("/speech-to-text", form.build())
+        heard = Language.from(reply.text("language_code")) ?: heard
+        return reply.text("transcript").trim()
     }
 
     /** Saaras, live: reports words as they are spoken and notices when the speaker stops. */
@@ -53,7 +59,11 @@ class SarvamClient(
             .addQueryParameter("keyterms", JsonArray(keyterms.map(::JsonPrimitive)).toString())
             .build()
         val request = Request.Builder().url(url).header("api-subscription-key", key()).build()
-        return http.newWebSocket(request, LiveSocket(::explain, onEvent)).asSession()
+        val listener = LiveSocket(::explain) {
+            if (it is Live.Final) heard = Language.from(it.language) ?: heard
+            onEvent(it)
+        }
+        return http.newWebSocket(request, listener).asSession()
     }
 
     /** Sarvam 105B: returns the assistant message, which holds `content`, `tool_calls`, or both. */
@@ -112,18 +122,30 @@ class SarvamClient(
         return choice to probability
     }
 
-    /** Bulbul: text to WAV. Hindi words should be in Devanagari for correct pronunciation. */
-    suspend fun speak(text: String): ByteArray {
-        val hindi = text.any { it in '\u0900'..'\u097F' }
+    /** Bulbul: text to WAV, in the language of the text's script. Indian words should be in their own script. */
+    suspend fun speak(text: String, hint: Language? = heard): ByteArray {
+        val language = Language.of(text, hint) ?: Language.ENGLISH
         val body = buildJsonObject {
             put("text", text.take(2_500))
             put("model", "bulbul:v4-flash")
-            put("language_code", if (hindi) "hi-IN" else "en-IN")
-            put("speaker", if (hindi) "simran_enhi_customer" else "simran_en_customer")
+            put("language_code", language.code)
+            put("speaker", language.speaker)
         }
         val audio = post("/text-to-speech", body.asBody())["audios"]?.jsonArray?.firstOrNull()
             ?: throw SarvamException(200, "Bulbul returned no audio")
         return Base64.getDecoder().decode(audio.jsonPrimitive.content)
+    }
+
+    /** Mayura: [text] in the language [code]. */
+    suspend fun translate(text: String, code: String): String {
+        val body = buildJsonObject {
+            put("input", text.take(1_000))
+            put("source_language_code", "auto")
+            put("target_language_code", code)
+            put("model", "mayura:v1")
+            put("mode", "modern-colloquial")
+        }
+        return post("/translate", body.asBody()).text("translated_text").ifBlank { text }
     }
 
     /** Document AI: pulls the [schema] fields out of an image or PDF. */

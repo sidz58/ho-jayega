@@ -8,6 +8,7 @@ import com.hojayega.app.App
 import com.hojayega.app.audio.Player
 import com.hojayega.app.docs.BillReader
 import com.hojayega.app.phone.PhoneControlService
+import com.hojayega.app.sarvam.Language
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,17 @@ class Assistant(private val app: App) {
     @Volatile private var waiting = false
     /** Loudness of the reply being spoken, from 0 to 1, or null when nothing is playing. */
     val voice: StateFlow<Float?> = player.level
+
+    /** The language the user last used, Hindi until they use another script. */
+    @Volatile private var spoken = Language.HINDI
+    internal val language: Language get() = app.settings.language ?: spoken
+
+    /** The app's own fixed sentences are in Hindi, so they are translated for everyone else. */
+    internal suspend fun localize(text: String): String = if (language == Language.HINDI) text else try {
+        app.sarvam.translate(text, language.code)
+    } catch (e: IOException) {
+        text
+    }
 
     private val gate = SafetyGate { action ->
         app.sarvam.yesProbability(
@@ -179,6 +191,7 @@ class Assistant(private val app: App) {
 
     private suspend fun handle(text: String) {
         say(Who.USER, text)
+        spoken = Language.of(text, app.sarvam.heard) ?: Language.HINDI
         val shared = state.value.shared
         clearShared()
         try {
@@ -209,7 +222,7 @@ class Assistant(private val app: App) {
     internal suspend fun work(request: String): String {
         busy(WORKING)
         val now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
-        return loop.run(Tools.systemPrompt(now, PhoneTools.describe(app.tasks)), request)
+        return loop.run(Tools.systemPrompt(now, PhoneTools.describe(app.tasks), app.settings.language), request)
     }
 
     /** Shows [text] and starts speaking it. The voice has its own job, so the next step does not have to wait for it. */
@@ -229,7 +242,7 @@ class Assistant(private val app: App) {
 
     /** Lets the reply before this one finish. */
     private suspend fun speak(text: String) = orSay {
-        val wav = app.sarvam.speak(text)
+        val wav = app.sarvam.speak(text, language)
         speech?.join()
         speech = scope.launch { orSay { player.play(wav) } }
     }
@@ -287,7 +300,10 @@ class Assistant(private val app: App) {
     }
     internal fun showCountdown(countdown: Countdown?) =
         state.update { it.copy(round = it.round?.copy(countdown = countdown), busy = if (countdown == null) WORKING else null) }
-    internal fun heard(words: String) { say(Who.USER, words); busy(WORKING) }
+    internal fun heard(words: String) {
+        spoken = Language.of(words, app.sarvam.heard) ?: spoken
+        say(Who.USER, words); busy(WORKING)
+    }
     internal fun problem(message: String) = say(Who.ERROR, message)
 
     internal fun busy(label: String) = state.update { it.copy(busy = label) }
@@ -296,10 +312,10 @@ class Assistant(private val app: App) {
     private companion object {
         const val WORKING = "Working on it"
         const val UNFINISHED_QUESTION =
-            "`said` is a spoken request to a phone assistant, in Hindi, Hinglish or English. Does it clearly break off in the " +
+            "`said` is a spoken request to a phone assistant, in English or an Indian language. Does it clearly break off in the " +
                 "middle, so that the speaker must still say more, as in \"Mummy ko bolo ki\"? Short but complete requests do not count."
         const val GOODBYE_QUESTION =
-            "`said` is what a user told a phone assistant in Hindi, Hinglish or English, and `reply` is its answer. Did the user only end the " +
+            "`said` is what a user told a phone assistant in English or an Indian language, and `reply` is its answer. Did the user only end the " +
                 "conversation, as in \"thank you\", \"bas\", \"band karo\", \"nahi, kuch nahi\" or \"bye\"? It is no if they also asked for " +
                 "something, or if `reply` asks for a detail it needs for a task."
         val KEYTERMS = listOf("WhatsApp", "Blinkit", "Zepto", "Swiggy", "Zomato", "Amazon", "Flipkart", "YouTube", "Google Maps", "to-do list", "alarm", "reminder", "Ho Jayega")
