@@ -9,6 +9,7 @@ import android.view.WindowManager.LayoutParams
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import com.hojayega.app.ui.Choices
 import com.hojayega.app.ui.HoJayegaTheme
 import com.hojayega.app.ui.LucideIcon
 import com.hojayega.app.ui.Mood
+import com.hojayega.app.ui.SunriseBrush
 import com.hojayega.app.ui.VoiceOrb
 import com.hojayega.app.ui.mood
 import kotlinx.coroutines.delay
@@ -54,8 +56,8 @@ class Bubble(private val service: AccessibilityService) {
 
     /** Runs on the main thread for as long as phone control is on. */
     suspend fun run() = try {
-        combine(app.assistant.ui, app.assistant.voice, app.visible) { state, voice, inApp ->
-            !inApp to (state.busy != null || state.hearing != null || state.round != null || voice != null)
+        combine(app.assistant.ui, app.assistant.voice, app.visible, app.onCallScreen) { state, voice, inApp, onCall ->
+            !(inApp || onCall) to (state.busy != null || state.hearing != null || state.round != null || voice != null)
         }.distinctUntilChanged().collectLatest { (outside, active) ->
             if (outside && active) show() else {
                 if (outside) delay(READING_MS) // time to read the reply
@@ -69,16 +71,23 @@ class Bubble(private val service: AccessibilityService) {
     private fun show() {
         if (window != null) return
         val life = Owner()
-        val view = ComposeView(service).apply {
-            setViewTreeLifecycleOwner(life)
-            setViewTreeSavedStateRegistryOwner(life)
-            setContent { HoJayegaTheme(app.settings.isDark) { BubbleContent(app.assistant, { app.mic.level.value }, ::hide) } }
-        }
-        life.lifecycle.currentState = Lifecycle.State.RESUMED
-        windows.addView(view, LayoutParams(
+        val params = LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.END; y = (4 * service.resources.displayMetrics.density).toInt() })
+        ).apply { gravity = Gravity.TOP or Gravity.END; y = (4 * service.resources.displayMetrics.density).toInt() }
+        val view = ComposeView(service)
+        view.setViewTreeLifecycleOwner(life)
+        view.setViewTreeSavedStateRegistryOwner(life)
+        // Android narrows a window that only wraps its content to the width of a dialog, so the card asks for the full width.
+        fun widen(card: Boolean) {
+            val width = if (card) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT
+            if (params.width == width || !view.isAttachedToWindow) return
+            params.width = width
+            windows.updateViewLayout(view, params)
+        }
+        view.setContent { HoJayegaTheme(app.settings.isDark) { BubbleContent(app.assistant, { app.mic.level.value }, ::hide, ::widen) } }
+        life.lifecycle.currentState = Lifecycle.State.RESUMED
+        windows.addView(view, params)
         window = view
         owner = life
     }
@@ -102,17 +111,19 @@ class Bubble(private val service: AccessibilityService) {
 }
 
 @Composable
-private fun BubbleContent(assistant: Assistant, micLevel: () -> Float, onClose: () -> Unit) {
+private fun BubbleContent(assistant: Assistant, micLevel: () -> Float, onClose: () -> Unit, onCard: (Boolean) -> Unit) {
     val state by assistant.ui.collectAsState()
     val voice = assistant.voice.collectAsState()
     val speaking by remember { derivedStateOf { voice.value != null } }
     val mood = state.mood(speaking)
     val words = state.bubbleWords()
-    val entrance = remember { Animatable(0.4f) }
+    LaunchedEffect(words == null) { onCard(words != null) }
+    // Only a slight pop, so that the card is never tiny even if the first frames are slow to come.
+    val entrance = remember { Animatable(0.9f) }
     LaunchedEffect(Unit) { entrance.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)) }
 
     val orb = @Composable {
-        VoiceOrb(mood, { if (mood == Mood.LISTENING) micLevel() else voice.value ?: 0f }, Modifier.size(92.dp), state.round?.countdown) {
+        VoiceOrb(mood, { if (mood == Mood.LISTENING) micLevel() else voice.value ?: 0f }, Modifier.size(88.dp), state.round?.countdown, compact = true) {
             when (mood) {
                 Mood.LISTENING -> assistant.finishListening()
                 Mood.THINKING -> assistant.stop()
@@ -122,9 +133,10 @@ private fun BubbleContent(assistant: Assistant, micLevel: () -> Float, onClose: 
         }
     }
     Surface(
-        Modifier.padding(12.dp).graphicsLayer { scaleX = entrance.value; scaleY = entrance.value; transformOrigin = TransformOrigin(0.9f, 0.3f) },
+        Modifier.padding(12.dp).then(if (words == null) Modifier else Modifier.fillMaxWidth()).graphicsLayer { scaleX = entrance.value; scaleY = entrance.value; transformOrigin = TransformOrigin(0.9f, 0.3f) },
         if (words == null) CircleShape else RoundedCornerShape(30.dp),
         MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 8.dp,
+        border = if (words == null) null else BorderStroke(2.dp, SunriseBrush),
     ) {
         if (words == null) orb() else Column {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -137,7 +149,7 @@ private fun BubbleContent(assistant: Assistant, micLevel: () -> Float, onClose: 
                     onClose()
                 }) { LucideIcon(R.drawable.ic_x, "Close", Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text(
-                    words, Modifier.weight(1f).padding(vertical = 14.dp), maxLines = 5, style = MaterialTheme.typography.bodyLarge,
+                    words, Modifier.weight(1f).padding(vertical = 18.dp), maxLines = 8, style = MaterialTheme.typography.bodyLarge,
                     overflow = if (mood == Mood.LISTENING) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
                 )
                 orb()
@@ -150,8 +162,8 @@ private fun BubbleContent(assistant: Assistant, micLevel: () -> Float, onClose: 
 /** What the card says, or null while a task runs. Then only the button is shown, so the app underneath stays visible. */
 internal fun AssistantState.bubbleWords(): String? {
     if (round != null && hearing.isNullOrEmpty()) return round.question
-    hearing?.let { return it.ifEmpty { "सुन रही हूँ…" } }
+    hearing?.let { return it.ifEmpty { "Listening…" } }
     val last: Line? = lines.lastOrNull()
     if (last?.who == Who.ASSISTANT || last?.who == Who.ERROR) return last.text
-    return if (busy != null) null else last?.text ?: "बोलिए"
+    return if (busy != null) null else last?.text ?: "Speak now"
 }

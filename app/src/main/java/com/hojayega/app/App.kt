@@ -25,6 +25,8 @@ class App : Application() {
     }
     /** True while the app itself is on screen. */
     val visible = MutableStateFlow(false)
+    /** True while the call screen is showing, so that the floating button stays off it. */
+    val onCallScreen = MutableStateFlow(false)
     /** True while Settings is teaching or testing the name, so that saying it does not wake the app. */
     val wakeTest = MutableStateFlow(false)
     val tasks by lazy { TaskStore(File(filesDir, "tasks.json")) }

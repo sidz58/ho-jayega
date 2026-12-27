@@ -4,6 +4,7 @@ import android.Manifest.permission.RECORD_AUDIO
 import android.app.KeyguardManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
+import android.util.Log
 import com.hojayega.app.App
 import com.hojayega.app.audio.Player
 import com.hojayega.app.docs.BillReader
@@ -76,11 +77,16 @@ class Assistant(private val app: App) {
         when {
             state.value.round != null -> round.runTool(name, args)
             name == "clear_pending" -> throw StartRound()
-            else -> tools.run(name, args).also { if (name == "reschedule_task") keepExcuse(args) }
+            else -> tools.run(name, args).also {
+                if (name == "reschedule_task") keepExcuse(args)
+                if (name == "call_contact" && it != PhoneTools.DECLINED && !it.startsWith("Error")) calling = true
+            }
         }
     }, Tools.specs)
 
     @Volatile private var lastWords = ""
+    /** True once a request has placed a phone call. Its reply is only shown, so that the app does not talk into the call. */
+    @Volatile private var calling = false
 
     /** What was said while putting a to-do off is quoted back by tomorrow's you. */
     private fun keepExcuse(args: JsonObject) {
@@ -165,7 +171,9 @@ class Assistant(private val app: App) {
             return round.listenAgain()
         }
         start(null) {
+            Log.i(TAG, if (woken) "woken by the name" else "mic tapped")
             val request = hear()
+            Log.i(TAG, "heard ${request?.split(' ')?.size ?: 0} words") // the count only, never the words
             if (request != null) handle(request)
             else if (!woken) say(Who.ERROR, "I didn't hear anything. Tap the mic and try again.")
         }
@@ -274,9 +282,10 @@ class Assistant(private val app: App) {
     private suspend fun converse(request: String) {
         var words = request
         while (true) {
+            calling = false
             val answer = work(words)
-            reply(answer)
-            if (!answer.isQuestion() || !mayListen()) return
+            reply(answer, aloud = !calling)
+            if (calling || !answer.isQuestion() || !mayListen()) return
             waiting = true
             state.update { it.copy(busy = null) }
             if (saidGoodbye(words, answer)) return // the voice still finishes
@@ -298,7 +307,7 @@ class Assistant(private val app: App) {
     /** Shows [text] and starts speaking it. The voice has its own job, so the next step does not have to wait for it. */
     internal suspend fun reply(text: String, aloud: Boolean = true) {
         say(Who.ASSISTANT, text)
-        if (!aloud || !app.settings.speakReplies) return
+        if (!aloud || !app.settings.speakReplies || app.inCall()) return
         busy("Getting the voice ready")
         speak(text)
     }
@@ -376,11 +385,15 @@ class Assistant(private val app: App) {
     }
     internal fun problem(message: String) = say(Who.ERROR, message)
 
+    /** What is said on a call from Future You stays on the call, and only its language is remembered. */
+    internal fun noteLanguage(words: String) { spoken = Language.of(words, app.sarvam.heard) ?: spoken }
+
     internal fun busy(label: String) = state.update { it.copy(busy = label) }
     private fun say(who: Who, text: String) = state.update { it.copy(lines = (it.lines + Line(who, text)).takeLast(200)) }
 
     private companion object {
         const val WORKING = "Working on it"
+        const val TAG = "HoJayega"
         const val UNFINISHED_QUESTION =
             "`said` is a spoken request to a phone assistant, in English or an Indian language. Does it clearly break off in the " +
                 "middle, so that the speaker must still say more, as in \"Mummy ko bolo ki\"? Short but complete requests do not count."

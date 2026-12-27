@@ -153,8 +153,9 @@ class NiptaDoTest {
         val contact = addMummy()
         val call = app.tasks.add("Mummy को call करना", LocalDateTime.now().minusDays(1), "voice")
         val gym = app.tasks.add("Gym जाना", LocalDateTime.now().minusHours(1), "voice")
-        val study = app.tasks.add("Chapter 3 पढ़ना", null, "voice")
-        val bill = app.tasks.add("Bijli ka bill", LocalDate.now().plusDays(1).atTime(17, 0), "voice")
+        val study = app.tasks.add("Chapter 3 पढ़ना", LocalDate.now().atTime(23, 58), "voice")
+        val bill = app.tasks.add("Bijli ka bill", LocalDate.now().atTime(23, 59), "voice")
+        val planned = app.tasks.add("Gas book करना", LocalDate.now().plusDays(1).atTime(17, 0), "voice")
         val tomorrow = LocalDate.now().plusDays(1).atTime(8, 0)
         answers += mapOf(call.text to "APP", gym.text to "USER", study.text to "USER", bill.text to "USER", "haan ho gayi" to "DONE", "kal subah karunga" to "LATER")
         agent = { body ->
@@ -206,11 +207,12 @@ class NiptaDoTest {
         choose(Choice.DONE)
         await("studying is ticked off") { task(study.id).done }
 
-        // The bill is due tomorrow, and is still part of the round. It gets a new time, said out loud.
+        // The bill is due tonight. It gets a new time, said out loud. What is planned for tomorrow is not part of the round.
         speech += "kal subah karunga"
         await("the end", 25) { state.round == null && state.busy == null }
         assertEquals(tomorrow, task(bill.id).dueAt)
-        assertEquals("earlier is not postponed", 0, task(bill.id).postponed)
+        assertEquals(1, task(bill.id).postponed)
+        assertEquals("left alone", planned.due, task(planned.id).due)
         assertEquals("4 में से 2 काम हो गए, 1 शुरू हो गया, 1 बाद के लिए रखा।", state.lines.last().text)
         assertTrue(state.lines.toString(), state.lines.none { it.who == Who.ERROR })
         photograph("round_end")
@@ -225,7 +227,7 @@ class NiptaDoTest {
         photograph("home_due")
         automation.press("To-dos")
         photograph("todos_due")
-        automation.press("Nipta do · 2 pending")
+        automation.press("Nipta do (2 today)")
         await("a question") { state.round?.question != null }
         app.assistant.ask("ho gaya bhai")
         await("done") { task(gym.id).done }
@@ -278,9 +280,9 @@ class NiptaDoTest {
         fun gone(id: Int) = notifications.activeNotifications.none { it.id == id && it.notification.channelId == "reminders" }
 
         remind(0)
-        assertEquals(listOf("Abhi nipta do"), buttons(0).map { it.title })
+        assertEquals(listOf("Do it with me"), buttons(0).map { it.title })
         remind(gym.id)
-        assertEquals(listOf("Abhi nipta do", "1 ghante baad", "Ho gaya"), buttons(gym.id).map { it.title })
+        assertEquals(listOf("Do it with me", "In 1 hour", "Done"), buttons(gym.id).map { it.title })
         automation.shell("cmd statusbar expand-notifications")
         Thread.sleep(1_500)
         photograph("reminder")

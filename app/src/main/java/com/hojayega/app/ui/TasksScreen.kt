@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.hojayega.app.App
 import com.hojayega.app.R
+import com.hojayega.app.agent.Nipta
 import com.hojayega.app.tasks.Reminders
 import com.hojayega.app.tasks.Task
 import java.time.LocalDateTime
@@ -30,15 +31,17 @@ fun TasksScreen() {
     if (tasks.isEmpty()) return Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         LucideIcon(R.drawable.ic_list_todo, null, Modifier.size(56.dp), MaterialTheme.colorScheme.primary)
         Text("Nothing pending", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge)
-        Text("Say \"Doodh lana to-do list me daal do\" to add something.", Modifier.padding(top = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text("Say \"Add buy milk to my list\" to add something.", Modifier.padding(top = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 
+    val due = Nipta.current(pending, LocalDateTime.now()).size
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (pending.isNotEmpty()) item("nipta") {
+        if (due > 0) item("nipta") {
             val working = App.of(context).assistant.ui.collectAsState().value.let { it.busy != null || it.round != null }
             Button({ App.of(context).assistant.niptaDo() }, Modifier.fillMaxWidth().height(56.dp), !working) {
                 LucideIcon(R.drawable.ic_list_todo, null, Modifier.size(20.dp))
-                Text("Nipta do · ${pending.size} pending", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium)
+                Text("Nipta do ($due today)", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium)
             }
         }
         for ((title, group) in listOf("Pending" to pending, "Done" to done)) {

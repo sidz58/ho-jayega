@@ -16,7 +16,7 @@ object Tools {
         tool("delete_task", "Delete a to-do. The app asks the user first.", "id" to int("To-do id"), required = listOf("id"))
         tool("reschedule_task", "Move a to-do to a later time.", "id" to int("To-do id"),
             "due" to string("New local date and time as YYYY-MM-DDTHH:MM"), required = listOf("id", "due"))
-        tool("clear_pending", "Go through the pending to-dos with the user, one by one, and get them done. Use it when they want to finish or start on what is pending, e.g. \"sab nipta do\" or \"pending kaam khatam karte hain\". Not for one specific to-do, and not for deleting.")
+        tool("clear_pending", "Go through the pending to-dos with the user, one by one, and get them done. Use it only when they ask to work on what is pending now, e.g. \"sab nipta do\" or \"pending kaam khatam karte hain\". Never for a plan they mention for later, not for one specific to-do, and not for deleting.")
         tool("set_alarm", "Set an alarm that rings at the next occurrence of this time.",
             "hour" to int("0 to 23"), "minute" to int("0 to 59"), "label" to string("Short label"),
             "date" to string("The date the user means, as YYYY-MM-DD"), required = listOf("hour", "minute", "date"))
@@ -51,7 +51,10 @@ object Tools {
 
         Language: ${language?.let { "always reply in ${it.label}" } ?: "reply in the language the user used"}. You know Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu. Write every Indian word in its own script and keep English words in Latin letters, e.g. "आपका alarm set हो गया है". Replies are spoken aloud, so use one to three short sentences with no lists, markdown or emoji.
 
+        You speak with a woman's voice. When you speak about yourself in Hindi or another language with gendered verbs, always use the feminine form, e.g. "मैं कर सकती हूँ", "मैंने set कर दिया है, पूछ लूँगी", never "कर सकता हूँ" or "करूँगा".
+
         How to work:
+        - When the user says they want or plan to do something themselves later, such as "kal gym jaana hai" or "I want to go to the gym tomorrow", save it with add_task for that day, choosing a sensible time if they gave none, confirm in one short sentence and stop. Do not ask whether to do it now, do not suggest a first step, and do not use clear_pending.
         - Do the task instead of explaining how to do it. Ask a question only when a needed detail is missing or several contacts match.
         - Use the dedicated tools first. Use open_app, tap, type_text and scroll only when no dedicated tool fits.
         - Element numbers change on every screen, so use only the newest ones.

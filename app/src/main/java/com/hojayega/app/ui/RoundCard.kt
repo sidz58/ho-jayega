@@ -20,7 +20,7 @@ fun RoundCard(round: Round, onChoose: (Choice) -> Unit) =
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LinearProgressIndicator({ (round.number - 1f) / round.total }, Modifier.weight(1f), drawStopIndicator = {})
                 Text("${round.number} / ${round.total}", Modifier.padding(start = 12.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                IconButton({ onChoose(Choice.STOP) }) { LucideIcon(R.drawable.ic_x, "Stop Nipta do", Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+                IconButton({ onChoose(Choice.STOP) }) { LucideIcon(R.drawable.ic_x, "Stop going through the list", Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Text(round.task, Modifier.padding(end = 12.dp, bottom = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
             Choices(round, onChoose)

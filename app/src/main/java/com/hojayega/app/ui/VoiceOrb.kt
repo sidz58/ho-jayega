@@ -66,15 +66,18 @@ private const val TURN = 2 * PI.toFloat()
  * focus is a ring that empties as a [countdown] runs down.
  */
 @Composable
-fun VoiceOrb(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, countdown: Countdown? = null, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+fun VoiceOrb(
+    mood: Mood, level: () -> Float, modifier: Modifier = Modifier, countdown: Countdown? = null,
+    /** For a small orb: the button fills more of it, and the rings stay close. */
+    compact: Boolean = false, onClick: () -> Unit,
+) {
     val context = LocalContext.current
     // Android's "Remove animations" setting: keep the shapes, but hold them still.
     val still = remember { Global.getFloat(context.contentResolver, Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     val currentLevel by rememberUpdatedState(level)
     var time by remember { mutableFloatStateOf(0f) }
     var loud by remember { mutableFloatStateOf(0f) }
-    // How far the blues have drifted. Kept apart from time, so changing speed never makes them jump.
+    // How far the colours have drifted. Kept apart from time, so changing speed never makes them jump.
     var drift by remember { mutableFloatStateOf(0f) }
     val busy by rememberUpdatedState(mood == Mood.THINKING)
     LaunchedEffect(still) {
@@ -103,27 +106,28 @@ fun VoiceOrb(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, coun
 
     Box(modifier, Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val core = size.minDimension * 0.27f
+            val button = size.minDimension * (if (compact) 0.36f else 0.27f)
+            val core = if (compact) button * 0.82f else button
             val (idle, listening, thinking, speaking, focus) = shares.map { it.value }
-            if (idle > 0f) breathe(core, time, idle, blend(colors.primary, core * 1.6f, drift))
-            if (listening > 0f) ripple(core, time, loud, listening, blend(colors.primary, core * 1.8f, drift))
-            if (speaking > 0f) soundRing(core, time, loud, speaking, blend(colors.primary, core * 1.7f, drift))
+            if (idle > 0f) breathe(core, time, idle, blend(core * 1.6f, drift))
+            if (listening > 0f) ripple(core, time, loud, listening, blend(core * 1.8f, drift))
+            if (speaking > 0f) soundRing(core, time, loud, speaking, blend(core * 1.7f, drift))
             if (focus > 0f) lastCountdown?.let {
                 time // redraws with every frame
-                timeRing(core, it.left().toFloat() / it.length, focus, blend(colors.primary, core * 1.7f, drift))
+                timeRing(core, it.left().toFloat() / it.length, focus, blend(core * 1.7f, drift))
             }
             val swell = 1f + 0.02f * sin(time * 1.7f) + 0.06f * loud * (listening + speaking)
             val wobble = 0.25f * (idle + focus) + (0.35f + loud) * listening + thinking + (0.3f + 0.7f * loud) * speaking
-            liquid(core * swell, drift, wobble, thinking, colors.primary)
+            liquid(button * swell, drift, wobble, thinking, blend(button * 1.2f, drift))
         }
-        Box(Modifier.fillMaxSize(0.54f).clip(CircleShape).clickable(onClickLabel = mood.action, role = Role.Button, onClick = onClick), Alignment.Center) {
+        Box(Modifier.fillMaxSize(if (compact) 0.72f else 0.54f).clip(CircleShape).clickable(onClickLabel = mood.action, role = Role.Button, onClick = onClick), Alignment.Center) {
             Crossfade(mood, animationSpec = tween(250), label = "icon") {
                 BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
                     if (it == Mood.FOCUS) Text(
                         "%d:%02d".format(secondsLeft / 60, secondsLeft % 60), Modifier.semantics { contentDescription = "Time left. ${it.action}" },
-                        color = colors.onPrimary, fontSize = with(LocalDensity.current) { (maxWidth * 0.32f).toSp() }, maxLines = 1, softWrap = false,
+                        color = Color.White, fontSize = with(LocalDensity.current) { (maxWidth * 0.32f).toSp() }, maxLines = 1, softWrap = false,
                         style = MaterialTheme.typography.titleLarge.copy(lineHeight = TextUnit.Unspecified, fontFeatureSettings = "tnum"),
-                    ) else Icon(painterResource(it.icon), it.action, Modifier.fillMaxSize(0.38f), tint = colors.onPrimary)
+                    ) else Icon(painterResource(it.icon), it.action, Modifier.fillMaxSize(0.38f), tint = Color.White)
                 }
             }
         }
@@ -131,23 +135,23 @@ fun VoiceOrb(mood: Mood, level: () -> Float, modifier: Modifier = Modifier, coun
 }
 
 /** Two soft discs that grow and shrink slowly, out of step. */
-private fun DrawScope.breathe(core: Float, time: Float, share: Float, blues: Brush) {
+private fun DrawScope.breathe(core: Float, time: Float, share: Float, sunrise: Brush) {
     for (ring in 1..2) drawCircle(
-        blues, core * (1.12f + 0.2f * ring + 0.06f * sin(time * 1.7f - ring * 0.9f)), alpha = share * 0.26f / ring,
+        sunrise, core * (1.12f + 0.2f * ring + 0.06f * sin(time * 1.7f - ring * 0.9f)), alpha = share * 0.26f / ring,
     )
 }
 
 /** A full circle that empties clockwise. */
-private fun DrawScope.timeRing(core: Float, share: Float, visible: Float, blues: Brush) {
+private fun DrawScope.timeRing(core: Float, share: Float, visible: Float, sunrise: Brush) {
     val radius = core * 1.42f
     val corner = center - Offset(radius, radius)
     val area = Size(radius * 2, radius * 2)
-    drawCircle(blues, radius, alpha = visible * 0.2f, style = Stroke(core * 0.13f))
-    drawArc(blues, -90f, 360f * share, false, corner, area, visible, Stroke(core * 0.13f, cap = StrokeCap.Round))
+    drawCircle(sunrise, radius, alpha = visible * 0.2f, style = Stroke(core * 0.13f))
+    drawArc(sunrise, -90f, 360f * share, false, corner, area, visible, Stroke(core * 0.13f, cap = StrokeCap.Round))
 }
 
 /** Three wavy outlines that swell and roughen as the user gets louder. */
-private fun DrawScope.ripple(core: Float, time: Float, loud: Float, share: Float, blues: Brush) {
+private fun DrawScope.ripple(core: Float, time: Float, loud: Float, share: Float, sunrise: Brush) {
     for (ring in 3 downTo 1) {
         val radius = core * (1.08f + 0.13f * ring + loud * 0.13f * ring)
         val bump = core * (0.025f + 0.11f * loud)
@@ -155,7 +159,7 @@ private fun DrawScope.ripple(core: Float, time: Float, loud: Float, share: Float
             closedCurve { angle ->
                 radius + bump * (sin(angle * 3 + time * (1.6f + ring * 0.5f)) + 0.6f * sin(angle * 5 - time * 2.3f + ring * 2f))
             },
-            blues, alpha = share * (0.46f - 0.1f * ring),
+            sunrise, alpha = share * (0.46f - 0.1f * ring),
         )
     }
 }
@@ -172,37 +176,34 @@ private inline fun DrawScope.closedCurve(radiusAt: (Float) -> Float) = Path().ap
     close()
 }
 
-/** The button itself: light and dark patches drift inside it like liquid, and its edge changes shape by [wobble]. */
-private fun DrawScope.liquid(core: Float, drift: Float, wobble: Float, thinking: Float, color: Color) {
+/** The button itself: the sunrise colours drift inside it like liquid, and its edge changes shape by [wobble]. */
+private fun DrawScope.liquid(core: Float, drift: Float, wobble: Float, thinking: Float, sunrise: Brush) {
     fun edge(size: Float) = closedCurve { angle ->
         core * size * (1f + wobble * (0.045f * sin(angle * 2 + drift * 1.3f) + 0.035f * sin(angle * 3 - drift * 1.7f)))
     }
-    if (thinking > 0f) drawPath(edge(1.3f + 0.04f * sin(drift * 1.5f)), color, alpha = thinking * 0.16f)
+    if (thinking > 0f) drawPath(edge(1.3f + 0.04f * sin(drift * 1.5f)), sunrise, alpha = thinking * 0.22f)
     val shape = edge(1f + 0.06f * thinking)
-    drawPath(shape, color)
+    drawPath(shape, sunrise)
     clipPath(shape) {
         for (i in 0 until 4) {
-            val patch = if (i % 2 == 0) lighter(color) else darker(color)
+            val patch = Sunrise[i % Sunrise.size]
             val turn = drift * (0.9f + 0.23f * i) * (if (i % 2 == 0) 1 else -1) + i * TURN / 4
             val place = center + Offset(cos(turn), sin(turn * 1.2f)) * (core * (0.62f + 0.14f * sin(drift * 0.8f + i)))
             val reach = core * (0.95f + 0.03f * i)
-            drawCircle(Brush.radialGradient(listOf(patch, patch.copy(alpha = 0f)), place, reach), reach, place, alpha = 0.75f)
+            drawCircle(Brush.radialGradient(listOf(patch, patch.copy(alpha = 0f)), place, reach), reach, place, alpha = 0.85f)
         }
     }
 }
 
-private fun lighter(color: Color) = lerp(color, Color.White, 0.5f)
-private fun darker(color: Color) = lerp(color, Color.Black, 0.38f)
-
-/** A blend from light to dark blue that turns slowly, for the rings and bars around the button. */
-private fun DrawScope.blend(color: Color, reach: Float, drift: Float): Brush {
+/** The sunrise, turning slowly. */
+private fun DrawScope.blend(reach: Float, drift: Float): Brush {
     val side = Offset(cos(drift * 0.8f), sin(drift * 0.8f)) * reach
-    return Brush.linearGradient(listOf(lighter(color), color, darker(color)), center - side, center + side)
+    return Brush.linearGradient(Sunrise, center - side, center + side)
 }
 
 /** Bars around the button that follow the loudness of the spoken reply. */
-private fun DrawScope.soundRing(core: Float, time: Float, loud: Float, share: Float, blues: Brush) {
-    drawCircle(blues, core * 1.2f, alpha = share * 0.2f)
+private fun DrawScope.soundRing(core: Float, time: Float, loud: Float, share: Float, sunrise: Brush) {
+    drawCircle(sunrise, core * 1.2f, alpha = share * 0.2f)
     val bars = 32
     for (i in 0 until bars) {
         val angle = TURN * i / bars
@@ -210,7 +211,7 @@ private fun DrawScope.soundRing(core: Float, time: Float, loud: Float, share: Fl
         val length = core * (0.05f + loud * (0.12f + 0.42f * dance))
         val direction = Offset(cos(angle), sin(angle))
         drawLine(
-            blues, center + direction * (core * 1.27f), center + direction * (core * 1.27f + length),
+            sunrise, center + direction * (core * 1.27f), center + direction * (core * 1.27f + length),
             core * 0.09f, StrokeCap.Round, alpha = share,
         )
     }

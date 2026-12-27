@@ -213,11 +213,14 @@ class Nipta(private val actions: Actions) {
         private const val OFTEN = 3
         private const val AT_ONCE = 5
 
-        /** Everything pending, a few at a time: overdue first, then today, then to-dos with no date, then later ones. */
-        fun queue(pending: List<Task>, now: LocalDateTime): List<Task> {
+        /** What can be worked on today: overdue, due today, or with no date. A to-do planned for a later day is left alone. */
+        fun current(pending: List<Task>, now: LocalDateTime): List<Task> {
             val tomorrow = now.toLocalDate().plusDays(1).atStartOfDay()
-            return pending.sortedWith(compareBy({ it.dueAt?.isBefore(tomorrow) == false }, { it.dueAt ?: tomorrow })).take(AT_ONCE)
+            return pending.filter { it.dueAt?.isBefore(tomorrow) != false }
         }
+
+        /** Today's to-dos, a few at a time: overdue first, then today, then to-dos with no date. */
+        fun queue(pending: List<Task>, now: LocalDateTime): List<Task> = current(pending, now).sortedBy { it.dueAt ?: LocalDateTime.MAX }.take(AT_ONCE)
 
         /** The time in words such as "bas 10 minute" or "1 ghanta", in minutes. */
         fun minutesIn(words: String?): Int? {

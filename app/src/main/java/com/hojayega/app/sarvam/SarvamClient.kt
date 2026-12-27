@@ -171,6 +171,7 @@ class SarvamClient(
             put("target_language_code", code)
             put("model", "mayura:v1")
             put("mode", "modern-colloquial")
+            put("speaker_gender", "Female") // Bulbul's voices here are women's
         }
         return post("/translate", body.asBody()).text("translated_text").ifBlank { text }
     }

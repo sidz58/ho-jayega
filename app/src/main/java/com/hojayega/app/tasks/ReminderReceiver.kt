@@ -76,12 +76,12 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.scheduleDaily(context)
             val today = LocalDateTime.now().toLocalDate().plusDays(1).atStartOfDay()
             val due = store.pending().filter { it.dueAt?.isBefore(today) == true }
-            if (due.isNotEmpty()) notify(context, 0, "आज के लिए ${due.size} काम", due.joinToString("\n") { it.text })
+            if (due.isNotEmpty()) notify(context, 0, "${due.size} to-do${if (due.size == 1) "" else "s"} for today", due.joinToString("\n") { it.text })
         } else {
             val task = store.pending().firstOrNull { it.id == id } ?: return
             val settings = App.of(context).settings
             if (settings.futureCalls && (task.postponed >= 2 || task.excuse != null)) Calls.ring(context, id)
-            else notify(context, id, "ये काम pending है", task.text)
+            else notify(context, id, "Still pending", task.text)
         }
     }
 
@@ -101,8 +101,8 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = Notification.Builder(context, "reminders").setSmallIcon(R.drawable.ic_check).setContentTitle(title)
             .setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true)
-            .addAction(Notification.Action.Builder(null, "Abhi nipta do", now).build())
-        if (id != 0) notification.addAction(button("1 ghante baad", Reminders.LATER)).addAction(button("Ho gaya", Reminders.DONE))
+            .addAction(Notification.Action.Builder(null, "Do it with me", now).build())
+        if (id != 0) notification.addAction(button("In 1 hour", Reminders.LATER)).addAction(button("Done", Reminders.DONE))
         manager.notify(id, notification.build())
     }
 

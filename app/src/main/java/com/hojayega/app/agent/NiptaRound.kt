@@ -46,14 +46,15 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
     suspend fun run(only: Int?) {
         val now = LocalDateTime.now()
         val tasks = if (only != null) app.tasks.pending().filter { it.id == only } else Nipta.queue(app.tasks.pending(), now)
-        val pending = app.tasks.pending().size
+        val pending = Nipta.current(app.tasks.pending(), now).size
         Reminders.dismiss(app, only ?: 0)
-        if (tasks.isEmpty()) return assistant.reply(assistant.localize(if (only != null) "ये काम पहले ही हो चुका है।" else "कुछ भी pending नहीं है!"))
+        if (tasks.isEmpty()) return assistant.reply(assistant.localize(if (only != null) "ये काम पहले ही हो चुका है।" else "आज के लिए कुछ pending नहीं है!"))
         assistant.show(Round(1, tasks.size, tasks.first().text))
         if (tasks.size > 1) assistant.reply(assistant.localize("$pending काम pending हैं। " + if (pending > tasks.size) "पहले ${tasks.size} निपटाते हैं।" else "एक एक करके निपटाते हैं।"))
         val summary = Nipta(this).run(tasks)
         assistant.show(null)
-        assistant.reply(assistant.localize(summary.text), aloud = !summary.ended)
+        // For a single to-do that was not done, a spoken score such as "1 अभी pending है" only sounds odd, so it is just shown.
+        assistant.reply(assistant.localize(summary.text), aloud = !summary.ended && (summary.total > 1 || summary.done == 1))
     }
 
     // What the user does on screen

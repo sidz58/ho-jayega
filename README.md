@@ -9,7 +9,7 @@ Built for the Sarvam Year-End Hackathon, Resolution 5: *Stop Procrastinating*.
 > You: "Sab nipta do."
 > App: "3 काम pending हैं। एक एक करके निपटाते हैं।"
 
-It goes through everything pending, up to five at a time, overdue ones first. Prism decides who can do each one:
+It goes through what is due today, overdue or undated, up to five at a time, overdue ones first. A plan for a later day ("kal gym jaana hai") is only saved, with a reminder. Prism decides who can do each one:
 
 | Who can do it | Example | What happens |
 |---|---|---|
@@ -21,14 +21,14 @@ It goes through everything pending, up to five at a time, overdue ones first. Pr
 
 Say or tap **Done**, **Later**, **Skip** or **Stop** at any time. "Kal subah karunga" moves the to-do to tomorrow morning. If you have moved something three times, the first step and the time get smaller, and you can drop it.
 
-Start it by voice, with the **Nipta do** button, or with **Abhi nipta do** on a reminder. It never starts by itself.
+Start it by voice, with the **Nipta do** button, or with **Do it with me** on a reminder. It never starts by itself.
 
-## कल वाला आप (tomorrow's you)
+## Future You calls
 
-Tomorrow's you phones about what you keep putting off, in your own voice, and quotes the excuse you gave. You can argue. When you give in ("अच्छा, कर दो"), "Nipta do" starts on that to-do, and if it gets done, tomorrow's you says thank you.
+Your future self phones about what you keep putting off, in your own voice, and quotes the excuse you gave. You can argue. When you give in (**OK, do it**), "Nipta do" starts on that to-do, and if it gets done, Future You says thank you.
 
-- Record your voice once under **Settings > Tomorrow's you**, or paste the ID (`svc-…`) of a voice you already saved in Sarvam. A pasted voice is never deleted from Sarvam by the app. Without it, the call uses a standard Bulbul voice and says so.
-- Start it with **Call me from tomorrow** on the home screen. It rings by itself only if you switch that on: when the reminder comes due for a to-do you gave an excuse for, or moved twice.
+- Record your voice once under **Settings > Future You calls**, or paste the ID (`svc-…`) of a voice you already saved in Sarvam. A pasted voice is never deleted from Sarvam by the app. Without it, the call uses a standard Bulbul voice and says so.
+- Start it with **Future You** on the home screen. It rings by itself only if you switch on **Ring me automatically**: when the reminder comes due for a to-do you gave an excuse for, or moved twice.
 - The screen always says it is an AI. Calls, messages and deletions still need your tap. Only record your own voice.
 
 ## What you can ask
@@ -51,7 +51,7 @@ Tomorrow's you phones about what you keep putting off, in your own voice, and qu
 | Saaras (`saaras:v4`) | Live speech to text, including mixed Hindi and English. It also notices when you stop talking | `SarvamClient.live`, `Listener` |
 | Sarvam 105B (`sarvam-105b`) | Planning and tool calling, first steps with a fitting time, and turning "kal subah" into a time | `SarvamClient.chat`, `AgentLoop`, `NiptaRound` |
 | Prism (`sarvam-prism`) | Sorting to-dos by who can do them, understanding your answer to a question, judging whether a tap needs your approval, and noticing that you paused mid-sentence | `SarvamClient.choose`, `SarvamClient.yesProbability`, `NiptaRound`, `SafetyGate` |
-| Instant voice cloning | Speaking as "tomorrow's you" in your own voice | `SarvamClient.createVoice`, `speakAs` |
+| Instant voice cloning | Speaking as Future You in your own voice | `SarvamClient.createVoice`, `speakAs` |
 | Document AI | Reading bills and notices | `SarvamClient.extract`, `BillReader` |
 | Bulbul (`bulbul:v4-flash`) | Speaking the reply in 11 languages | `SarvamClient.speak`, `Language` |
 | Mayura (`mayura:v1`) | Translating the app's own questions into your language | `SarvamClient.translate` |
@@ -82,7 +82,7 @@ The home screen's microphone button shows what the agent is doing. It breathes w
 - A bubble floats over other apps while a task runs. Tap it to stop.
 - Spoken answers can move or finish a to-do, but never approve a call, a message or a deletion.
 
-**Privacy:** if you record your voice for "tomorrow's you", that clip is sent to Sarvam and stored there as a voice until you press **Delete**. Your voice clips, requests, pending to-dos, scanned documents and, during a task, the text on screen are sent to Sarvam. Matching contact names and the last three digits of their numbers are sent too; full numbers stay on the phone unless they appear on a screen being read. The wake-up name is off by default. While it is on, the phone listens for the name itself and sends nothing until it hears it. After that, or if it mishears the name, up to 28 seconds of speech go to Sarvam. The microphone also opens after the app asks a question, but only while you can see the app or its bubble. It lets go of the microphone while the phone is locked and during calls. Your API key is encrypted with Android Keystore.
+**Privacy:** if you record your voice for Future You, that clip is sent to Sarvam and stored there as a voice until you press **Delete**. Your voice clips, requests, pending to-dos, scanned documents and, during a task, the text on screen are sent to Sarvam. Matching contact names and the last three digits of their numbers are sent too; full numbers stay on the phone unless they appear on a screen being read. The wake-up name is off by default. While it is on, the phone listens for the name itself and sends nothing until it hears it. After that, or if it mishears the name, up to 28 seconds of speech go to Sarvam. The microphone also opens after the app asks a question, but only while you can see the app or its bubble. It lets go of the microphone while the phone is locked and during calls. Your API key is encrypted with Android Keystore.
 
 ## Setup
 
@@ -116,4 +116,4 @@ The on-device tests use scripted model replies and a fake Sarvam server, and ope
 
 ## Credits
 
-Icons are from [Lucide](https://lucide.dev). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Icons are from [Lucide](https://lucide.dev).

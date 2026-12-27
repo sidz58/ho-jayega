@@ -20,19 +20,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.hojayega.app.App
 import com.hojayega.app.R
+import com.hojayega.app.agent.FutureCall
 import com.hojayega.app.audio.Player
 import com.hojayega.app.audio.Recorder
 import com.hojayega.app.tasks.Calls
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 
 private const val CONSENT = "मेरी इजाज़त है कि Ho Jayega मेरी आवाज़ की copy बनाए, ताकि कल से मुझे phone आ सके। " +
     "जो काम आज हो सकता है, उसे कल पर क्यों छोड़ना? चलिए, आज ही निपटा देते हैं।"
 private val VOICE_ID = Regex("svc-[A-Za-z0-9-]+")
-private const val CONSENT_ENGLISH = "I allow Ho Jayega to copy my voice, so that tomorrow can call me. Why leave for tomorrow what can be done today?"
+private const val CONSENT_ENGLISH = "I allow Ho Jayega to copy my voice, so that Future Me can call me. Why leave for tomorrow what can be done today? " +
+    "Let us finish it right now."
 
-/** Teaching the app your voice, and whether tomorrow may ring by itself. */
+/** Teaching the app your voice, and whether Future You may ring by itself. */
 @Composable
 fun FutureSection() {
     val context = LocalContext.current
@@ -45,6 +48,11 @@ fun FutureSection() {
     var problem by remember { mutableStateOf<String?>(null) }
     var pasted by remember { mutableStateOf("") }
     var madeHere by remember { mutableStateOf(app.settings.voiceMadeHere) }
+    // The sentence to read, and so the language of the sample. It is not the reply language.
+    var hindi by remember { mutableStateOf(app.settings.language?.code != "en-IN") }
+    // Do Not Disturb and the ringer change outside the app.
+    var quiet by remember { mutableStateOf(Calls.whyQuiet(context)) }
+    LaunchedEffect(Unit) { while (true) { delay(1_000); quiet = Calls.whyQuiet(context) } }
 
     fun attempt(work: suspend () -> Unit) {
         scope.launch {
@@ -71,7 +79,7 @@ fun FutureSection() {
         recording = false
         require(sound.size() > Recorder.RATE * 2 * 6) { "Too short. Read the whole sentence, about 10 seconds." }
         working = true
-        val made = app.sarvam.createVoice(Recorder.wav(sound.toByteArray()), app.settings.language?.code ?: "hi-IN")
+        val made = app.sarvam.createVoice(Recorder.wav(sound.toByteArray()), if (hindi) "hi-IN" else "en-IN")
         app.settings.voiceId?.takeIf { madeHere }?.let { old -> runCatching { app.sarvam.deleteVoice(old) } }
         app.settings.voiceId = made
         app.settings.voiceMadeHere = true
@@ -98,9 +106,14 @@ fun FutureSection() {
 
     val microphone = rememberLauncherForActivityResult(RequestPermission()) { if (it) record() else problem = "Allow the microphone first." }
 
-    Section(R.drawable.ic_mic, "Tomorrow's you", voice != null) {
-        Note("Record your own voice, and tomorrow's you calls about what you keep putting off. The clip is sent to Sarvam and stored there as a voice until you delete it. Only use your own voice.")
-        Note("Read aloud:\n$CONSENT\n($CONSENT_ENGLISH)")
+    Section(R.drawable.ic_phone, "Future You calls", voice != null) {
+        Note("Record your own voice, and Future You calls about what you keep putting off. The clip is sent to Sarvam and stored there as a voice until you delete it. Only use your own voice.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Note("Read aloud in")
+            FilterChip(hindi, { hindi = true }, { Text("Hindi") }, enabled = !recording && !working)
+            FilterChip(!hindi, { hindi = false }, { Text("English") }, enabled = !recording && !working)
+        }
+        Text(if (hindi) CONSENT else CONSENT_ENGLISH, style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({
                 if (recording) app.mic.stop()
@@ -126,11 +139,18 @@ fun FutureSection() {
             Modifier.fillMaxWidth().toggleable(rings, role = Role.Switch) { rings = it; app.settings.futureCalls = it },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Let tomorrow ring me about to-dos I keep putting off", Modifier.weight(1f))
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Ring me automatically")
+                Note("When a reminder comes due for a to-do you gave an excuse for, or moved twice.")
+            }
             Switch(rings, null)
         }
+        quiet?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ Calls.ringSoon(context, 10) }) { Text("Ring me in 10 seconds") }
+            FilledTonalButton({
+                problem = if (FutureCall.pick(app.tasks.pending(), 0) == null) "Add a to-do for today first, so there is something to call about."
+                else null.also { Calls.ringSoon(context, 10) }
+            }) { Text("Ring me in 10 seconds") }
             if (Build.VERSION.SDK_INT >= 34 && !context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) {
                 OutlinedButton({
                     context.startActivity(Intent(ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))

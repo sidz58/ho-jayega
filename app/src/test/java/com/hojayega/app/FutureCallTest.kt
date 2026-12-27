@@ -43,5 +43,6 @@ class FutureCallTest {
         assertEquals(gym, FutureCall.pick(listOf(bill, gym), 0))
         assertEquals(bill, FutureCall.pick(listOf(bill, gym), 1))
         assertNull(FutureCall.pick(emptyList(), 0))
+        assertNull("a plan for a later day earns no call", FutureCall.pick(listOf(Task(3, "Gym", "2999-01-01T09:00")), 0))
     }
 }
