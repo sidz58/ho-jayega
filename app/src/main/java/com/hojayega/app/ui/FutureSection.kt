@@ -148,7 +148,7 @@ fun FutureSection() {
         quiet?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton({
-                problem = if (FutureCall.pick(app.tasks.pending(), 0) == null) "Add a to-do for today first, so there is something to call about."
+                problem = if (FutureCall.pick(app.tasks.pending(), 0) == null) "There is nothing to call about yet. Add a to-do without a time, or wait until one is due."
                 else null.also { Calls.ringSoon(context, 10) }
             }) { Text("Ring me in 10 seconds") }
             if (Build.VERSION.SDK_INT >= 34 && !context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) {

@@ -4,12 +4,14 @@ import com.hojayega.app.sarvam.Language
 import com.hojayega.app.sarvam.SarvamClient
 import com.hojayega.app.sarvam.SarvamException
 import com.hojayega.app.sarvam.text
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.*
 import org.junit.Assert.*
+import java.util.concurrent.TimeUnit
 
 class SarvamClientTest {
     private val server = MockWebServer()
@@ -75,6 +77,27 @@ class SarvamClientTest {
         val request = server.takeRequest()
         assertEquals("/voices/clone", request.url.encodedPath)
         assertTrue("svc-1" in request.body!!.utf8())
+    }
+
+    @Test fun `a cloned voice arrives in pieces of whole samples`() = runBlocking {
+        reply("{}", 429)
+        // Three bytes at a time, so samples arrive cut in half.
+        server.enqueue(MockResponse.Builder().body("abcdefghijkl").throttleBody(3, 20, TimeUnit.MILLISECONDS).build())
+        val pieces = client.streamAs("svc-1", "kal", "hi-IN").toList()
+        assertEquals("abcdefghijkl", pieces.joinToString("") { String(it) })
+        assertTrue("no sample is split", pieces.all { it.size % 2 == 0 })
+        server.takeRequest()
+        val request = server.takeRequest()
+        val body = request.body!!.utf8()
+        assertEquals("/voices/clone/stream", request.url.encodedPath)
+        assertTrue("svc-1" in body && "linear16" in body && "${SarvamClient.VOICE_RATE}" in body)
+    }
+
+    @Test fun `a refused or empty voice stream says why`() = runBlocking {
+        reply("{}", 403)
+        try { client.streamAs("svc-1", "kal", "hi-IN").toList(); fail() } catch (e: SarvamException) { assertTrue("API key" in e.message!!) }
+        reply("")
+        try { client.streamAs("svc-1", "kal", "hi-IN").toList(); fail() } catch (e: SarvamException) { assertTrue("no audio" in e.message!!) }
     }
 
     @Test fun `the script of a reply picks its language`() {

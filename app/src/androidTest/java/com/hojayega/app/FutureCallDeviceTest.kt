@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hojayega.app.agent.CallPhase
 import com.hojayega.app.audio.Mic
+import com.hojayega.app.audio.Player
 import com.hojayega.app.audio.Recorder
 import com.hojayega.app.sarvam.SarvamClient
 import com.hojayega.app.tasks.Calls
@@ -12,18 +13,25 @@ import com.hojayega.app.ui.CallActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import mockwebserver3.*
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.Buffer
 import okio.ByteString
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlin.system.measureTimeMillis
 
 /** A whole call from tomorrow against a fake Sarvam server: ring, answer, make an excuse, give in, finish, be thanked. */
 @RunWith(AndroidJUnit4::class)
@@ -75,7 +83,8 @@ class FutureCallDeviceTest {
                         if ("suggest_start" in request.body!!.utf8()) {
                             """{"choices":[{"message":{"content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"suggest_start","arguments":"{\"step\":\"Bill nikal lijiye.\",\"minutes\":5,\"leaves\":false}"}}]}}]}"""
                         } else lines.removeFirst()
-                    "/voices/clone" -> """{"request_id":"r","audio_b64":"$wav"}"""
+                    // A second of silence, in pieces.
+                    "/voices/clone/stream" -> return MockResponse.Builder().body(Buffer().write(ByteArray(44_100))).throttleBody(8_192, 100, TimeUnit.MILLISECONDS).build()
                     "/text-to-speech" -> """{"audios":["$wav"]}"""
                     else -> return MockResponse(code = 404, body = path)
                 }
@@ -111,7 +120,29 @@ class FutureCallDeviceTest {
         assertTrue("the to-do was finished", after.done)
         assertEquals("kal karunga", after.excuse)
         runBlocking { withTimeout(10_000) { app.assistant.ui.first { it.call == null } } }
-        assertEquals("the cloned voice spoke both lines and the thank-you", 3, requests.count { it == "/voices/clone" })
+        assertEquals("the cloned voice spoke both lines and the thank-you", 3, requests.count { it == "/voices/clone/stream" })
+    }
+
+    @Test fun soundThatArrivesInPiecesIsPlayedToTheEnd() = runBlocking {
+        val player = Player(app)
+        // A second of sound that arrives a little slower than it plays, so the speaker runs dry in between.
+        val slow = flow { repeat(10) { emit(ByteArray(4_410)); delay(120) } }
+        val took = measureTimeMillis { withTimeout(10_000) { player.play(slow, SarvamClient.VOICE_RATE) } }
+        // A stalled speaker is only given up on after two more seconds, so the upper limit catches that.
+        assertTrue("1.2 s of arriving sound took $took ms", took in 1_000..2_800)
+        // Less than the speaker's buffer holds must still play and return.
+        val short = measureTimeMillis { withTimeout(5_000) { player.play(flowOf(ByteArray(100)), SarvamClient.VOICE_RATE) } }
+        assertTrue("a moment of sound took $short ms", short < 1_800)
+        // What arrived before a failure is played, and then the failure is reported.
+        val broken = flow { emit(ByteArray(22_050)); throw IOException("lost") }
+        val heard = measureTimeMillis {
+            try { player.play(broken, SarvamClient.VOICE_RATE); fail() } catch (e: IOException) { assertEquals("lost", e.message) }
+        }
+        assertTrue("half a second arrived, $heard ms were played", heard in 500..2_000)
+        // Hanging up stops it at once, however much is still to come.
+        val endless = flow { while (true) { emit(ByteArray(4_410)); delay(100) } }
+        val stopped = measureTimeMillis { withTimeoutOrNull(500) { player.play(endless, SarvamClient.VOICE_RATE) } }
+        assertTrue("stopping took $stopped ms", stopped < 1_500)
     }
 
     @Test fun ringingPostsACallNotification() {

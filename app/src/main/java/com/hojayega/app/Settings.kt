@@ -57,6 +57,11 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("speak", true)
         set(value) = prefs.edit { putBoolean("speak", value) }
 
+    /** Whether reels are read out loud. Someone who chose a quiet app gets quiet reels, until they say otherwise. */
+    var reelSound: Boolean
+        get() = prefs.getBoolean("reelSound", speakReplies)
+        set(value) = prefs.edit { putBoolean("reelSound", value) }
+
     private val listening = MutableStateFlow(prefs.getBoolean("wakeOn", false))
     val wakeOn: StateFlow<Boolean> = listening
     fun setWakeOn(on: Boolean) { listening.value = on; prefs.edit { putBoolean("wakeOn", on) } }

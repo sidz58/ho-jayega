@@ -3,6 +3,7 @@ package com.hojayega.app
 import android.app.Application
 import android.content.Context
 import com.hojayega.app.agent.Assistant
+import com.hojayega.app.agent.Reels
 import com.hojayega.app.audio.Mic
 import com.hojayega.app.audio.Recorder
 import com.hojayega.app.audio.WakeName
@@ -31,6 +32,7 @@ class App : Application() {
     val wakeTest = MutableStateFlow(false)
     val tasks by lazy { TaskStore(File(filesDir, "tasks.json")) }
     val assistant by lazy { Assistant(this) }
+    val reels by lazy { Reels(this) }
 
     override fun onCreate() {
         super.onCreate()

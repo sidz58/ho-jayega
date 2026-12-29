@@ -153,8 +153,8 @@ class NiptaDoTest {
         val contact = addMummy()
         val call = app.tasks.add("Mummy को call करना", LocalDateTime.now().minusDays(1), "voice")
         val gym = app.tasks.add("Gym जाना", LocalDateTime.now().minusHours(1), "voice")
-        val study = app.tasks.add("Chapter 3 पढ़ना", LocalDate.now().atTime(23, 58), "voice")
-        val bill = app.tasks.add("Bijli ka bill", LocalDate.now().atTime(23, 59), "voice")
+        val study = app.tasks.add("Chapter 3 पढ़ना", LocalDateTime.now().minusMinutes(2), "voice")
+        val bill = app.tasks.add("Bijli ka bill", LocalDateTime.now().minusMinutes(1), "voice")
         val planned = app.tasks.add("Gas book करना", LocalDate.now().plusDays(1).atTime(17, 0), "voice")
         val tomorrow = LocalDate.now().plusDays(1).atTime(8, 0)
         answers += mapOf(call.text to "APP", gym.text to "USER", study.text to "USER", bill.text to "USER", "haan ho gayi" to "DONE", "kal subah karunga" to "LATER")
@@ -207,7 +207,7 @@ class NiptaDoTest {
         choose(Choice.DONE)
         await("studying is ticked off") { task(study.id).done }
 
-        // The bill is due tonight. It gets a new time, said out loud. What is planned for tomorrow is not part of the round.
+        // The bill is due now. It gets a new time, said out loud. What is planned for tomorrow is not part of the round.
         speech += "kal subah karunga"
         await("the end", 25) { state.round == null && state.busy == null }
         assertEquals(tomorrow, task(bill.id).dueAt)
@@ -225,7 +225,8 @@ class NiptaDoTest {
         agent = { start("बस जूते पहन लीजिए।", 5) }
         Thread.sleep(1_000)
         photograph("home_due")
-        automation.press("To-dos")
+        automation.press("Jhalak")
+        automation.press("Show as list")
         photograph("todos_due")
         automation.press("Nipta do (2 today)")
         await("a question") { state.round?.question != null }

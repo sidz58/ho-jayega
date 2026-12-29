@@ -135,7 +135,7 @@ class NiptaTest {
     @Test fun onlyTodaysToDosAreQueuedSoonestFirst() {
         val now = LocalDateTime.parse("2026-12-26T18:00")
         val tasks = listOf(Task(1, "no date"), Task(2, "tomorrow", "2026-12-27T09:00"), Task(3, "tonight", "2026-12-26T21:00"), Task(4, "overdue", "2026-12-20T09:00"))
-        assertEquals("tomorrow's plan is left alone", listOf(4, 3, 1), Nipta.queue(tasks, now).map { it.id })
+        assertEquals("what is set for later, even tonight, is left alone", listOf(4, 1), Nipta.queue(tasks, now).map { it.id })
         assertEquals(5, Nipta.queue(List(9) { Task(it, "x") }, now).size)
         assertEquals("already later", "2026-12-28T09:00", Nipta.tomorrow(Task(5, "x", "2026-12-28T09:00"), now).toString())
         assertEquals("2026-12-27T21:00", Nipta.tomorrow(tasks[2], now).toString())

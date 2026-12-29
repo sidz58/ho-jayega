@@ -159,13 +159,6 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
         }
     }
 
-    /** The arguments of the tool call in [reply], or null when there is none that can be read. */
-    private fun arguments(reply: JsonObject): JsonObject? {
-        val call = (reply["tool_calls"] as? JsonArray)?.firstOrNull() as? JsonObject
-        val text = (call?.get("function") as? JsonObject)?.text("arguments") ?: return null
-        return runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
-    }
-
     override suspend fun checkLater(task: Task, minutes: Int) {
         app.tasks.postpone(task.id, LocalDateTime.now().plusMinutes(minutes.toLong()).truncatedTo(ChronoUnit.MINUTES), counts = false)
             ?.let { Reminders.schedule(app, it) }
@@ -299,6 +292,13 @@ class NiptaRound(private val app: App, private val assistant: Assistant, private
         const val EASY_START = "बस शुरू कर लीजिए।"
         const val OTHER = "OTHER"
     }
+}
+
+/** The arguments of the tool call in [reply], or null when there is none that can be read. */
+internal fun arguments(reply: JsonObject): JsonObject? {
+    val call = (reply["tool_calls"] as? JsonArray)?.firstOrNull() as? JsonObject
+    val text = (call?.get("function") as? JsonObject)?.text("arguments") ?: return null
+    return runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
 }
 
 /** True while the phone is ringing, dialling or in a call. */

@@ -9,7 +9,7 @@ Built for the Sarvam Year-End Hackathon, Resolution 5: *Stop Procrastinating*.
 > You: "Sab nipta do."
 > App: "3 काम pending हैं। एक एक करके निपटाते हैं।"
 
-It goes through what is due today, overdue or undated, up to five at a time, overdue ones first. A plan for a later day ("kal gym jaana hai") is only saved, with a reminder. Prism decides who can do each one:
+It goes through what is overdue or undated, up to five at a time, overdue ones first. A to-do set for later, even later today ("kal gym jaana hai"), is only saved, with a reminder. Prism decides who can do each one:
 
 | Who can do it | Example | What happens |
 |---|---|---|
@@ -23,9 +23,18 @@ Say or tap **Done**, **Later**, **Skip** or **Stop** at any time. "Kal subah kar
 
 Start it by voice, with the **Nipta do** button, or with **Do it with me** on a reminder. It never starts by itself.
 
+## Jhalak: your to-dos as reels
+
+The **Jhalak** tab turns every to-do that is due into a full-screen reel. Future You says one line about it, in your own voice if you recorded it, over an animation that fits: study pages, coins for a bill, speed lines for the gym.
+
+- **Double-tap** or **Do it now** starts "Nipta do" on that to-do, and the reels come back afterwards. Swipe up to skip. **Later** moves it to tomorrow, and **Done** ticks it off. A single tap turns the sound on or off.
+- The next two reels are made while you watch, so a swipe does not have to wait.
+- Unlike other feeds, it ends. The plain list is one tap away, at the top right.
+- The animations are drawn by the app. They are not AI video.
+
 ## Future You calls
 
-Your future self phones about what you keep putting off, in your own voice, and quotes the excuse you gave. You can argue. When you give in (**OK, do it**), "Nipta do" starts on that to-do, and if it gets done, Future You says thank you.
+Your future self phones about what you keep putting off, in your own voice, and remembers the excuse you gave last time: it brings that up once, in other words. Its voice starts playing while the rest is still being made. You can argue. When you give in (**OK, do it**), "Nipta do" starts on that to-do, and if it gets done, Future You says thank you.
 
 - Record your voice once under **Settings > Future You calls**, or paste the ID (`svc-…`) of a voice you already saved in Sarvam. A pasted voice is never deleted from Sarvam by the app. Without it, the call uses a standard Bulbul voice and says so.
 - Start it with **Future You** on the home screen. It rings by itself only if you switch on **Ring me automatically**: when the reminder comes due for a to-do you gave an excuse for, or moved twice.
@@ -49,9 +58,9 @@ Your future self phones about what you keep putting off, in your own voice, and 
 | Product | Used for | Code |
 |---|---|---|
 | Saaras (`saaras:v4`) | Live speech to text, including mixed Hindi and English. It also notices when you stop talking | `SarvamClient.live`, `Listener` |
-| Sarvam 105B (`sarvam-105b`) | Planning and tool calling, first steps with a fitting time, and turning "kal subah" into a time | `SarvamClient.chat`, `AgentLoop`, `NiptaRound` |
+| Sarvam 105B (`sarvam-105b`) | Planning and tool calling, first steps with a fitting time, turning "kal subah" into a time, and writing each reel's line and choosing its scene | `SarvamClient.chat`, `AgentLoop`, `NiptaRound`, `Reels` |
 | Prism (`sarvam-prism`) | Sorting to-dos by who can do them, understanding your answer to a question, judging whether a tap needs your approval, and noticing that you paused mid-sentence | `SarvamClient.choose`, `SarvamClient.yesProbability`, `NiptaRound`, `SafetyGate` |
-| Instant voice cloning | Speaking as Future You in your own voice | `SarvamClient.createVoice`, `speakAs` |
+| Instant voice cloning | Speaking as Future You in your own voice, on calls and in reels | `SarvamClient.createVoice`, `streamAs`, `speakAs`, `Player` |
 | Document AI | Reading bills and notices | `SarvamClient.extract`, `BillReader` |
 | Bulbul (`bulbul:v4-flash`) | Speaking the reply in 11 languages | `SarvamClient.speak`, `Language` |
 | Mayura (`mayura:v1`) | Translating the app's own questions into your language | `SarvamClient.translate` |
@@ -82,7 +91,7 @@ The home screen's microphone button shows what the agent is doing. It breathes w
 - A bubble floats over other apps while a task runs. Tap it to stop.
 - Spoken answers can move or finish a to-do, but never approve a call, a message or a deletion.
 
-**Privacy:** if you record your voice for Future You, that clip is sent to Sarvam and stored there as a voice until you press **Delete**. Your voice clips, requests, pending to-dos, scanned documents and, during a task, the text on screen are sent to Sarvam. Matching contact names and the last three digits of their numbers are sent too; full numbers stay on the phone unless they appear on a screen being read. The wake-up name is off by default. While it is on, the phone listens for the name itself and sends nothing until it hears it. After that, or if it mishears the name, up to 28 seconds of speech go to Sarvam. The microphone also opens after the app asks a question, but only while you can see the app or its bubble. It lets go of the microphone while the phone is locked and during calls. Your API key is encrypted with Android Keystore.
+**Privacy:** if you record your voice for Future You, that clip is sent to Sarvam and stored there as a voice until you press **Delete**. Opening Jhalak sends the to-dos shown there, and the excuses you gave for them, to write and speak the reels. Your voice clips, requests, pending to-dos, scanned documents and, during a task, the text on screen are sent to Sarvam. Matching contact names and the last three digits of their numbers are sent too; full numbers stay on the phone unless they appear on a screen being read. The wake-up name is off by default. While it is on, the phone listens for the name itself and sends nothing until it hears it. After that, or if it mishears the name, up to 28 seconds of speech go to Sarvam. The microphone also opens after the app asks a question, but only while you can see the app or its bubble. It lets go of the microphone while the phone is locked and during calls. Your API key is encrypted with Android Keystore.
 
 ## Setup
 

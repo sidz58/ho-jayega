@@ -17,28 +17,36 @@ import com.hojayega.app.R
 import com.hojayega.app.ThemeMode
 import com.hojayega.app.audio.ListeningService
 import com.hojayega.app.tasks.Reminders
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private class Tab(val name: String, val label: String, val icon: Int)
 private val tabs = listOf(
     Tab("Ho Jayega", "Home", R.drawable.ic_house),
-    Tab("To-dos", "To-dos", R.drawable.ic_list_todo),
+    Tab("Jhalak", "Jhalak", R.drawable.ic_clapperboard),
     Tab("Settings", "Settings", R.drawable.ic_settings),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 class MainActivity : ComponentActivity() {
     private var tab by mutableIntStateOf(0)
+    /** Whether the Jhalak tab shows the plain list instead of the reels. */
+    private var asList by mutableStateOf(false)
+    /** True from "Do it" on a reel until that to-do is dealt with. Then the reels come back. */
+    private var fromReel by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tab = savedInstanceState?.getInt("tab") ?: if (App.of(this).settings.apiKey.isEmpty()) 2 else 0
+        asList = savedInstanceState?.getBoolean("asList") ?: false
         if (savedInstanceState == null) receive(intent)
         setContent {
             val settings = App.of(this).settings
             val dark = settings.theme.collectAsState().value.isDark()
-            DisposableEffect(dark) {
-                val bars = SystemBarStyle.auto(0, 0) { dark }
-                enableEdgeToEdge(bars, bars)
+            val reels = tab == 1 && !asList
+            DisposableEffect(dark, reels) {
+                // A reel reaches up behind the clock, and is dark in both themes.
+                enableEdgeToEdge(SystemBarStyle.auto(0, 0) { dark || reels }, SystemBarStyle.auto(0, 0) { dark })
                 onDispose {}
             }
             // The wake-up name can be said on any tab and "Nipta do" starts on another, but both appear on this one.
@@ -46,12 +54,21 @@ class MainActivity : ComponentActivity() {
             val listening = state.hearing != null
             val round = state.round != null
             LaunchedEffect(listening, round) { if (listening || round) tab = 0 }
+            val idle = state.busy == null && !listening && !round
+            LaunchedEffect(idle, fromReel) {
+                if (!fromReel || !idle) return@LaunchedEffect
+                delay(2_500) // time to read how it went
+                App.of(this@MainActivity).assistant.voice.first { it == null }
+                fromReel = false
+                tab = 1
+            }
             HoJayegaTheme(dark) {
                 Scaffold(
                     topBar = {
-                        TopAppBar(
+                        if (!reels) TopAppBar(
                             { Text(tabs[tab].name, style = MaterialTheme.typography.titleLarge) },
                             actions = {
+                                if (tab == 1) IconButton({ asList = false }) { LucideIcon(R.drawable.ic_clapperboard, "Show as reels") }
                                 IconButton({ settings.setTheme(if (dark) ThemeMode.LIGHT else ThemeMode.DARK) }) {
                                     if (dark) LucideIcon(R.drawable.ic_sun, "Switch to light mode") else LucideIcon(R.drawable.ic_moon, "Switch to dark mode")
                                 }
@@ -60,14 +77,18 @@ class MainActivity : ComponentActivity() {
                     },
                     bottomBar = {
                         if (!WindowInsets.isImeVisible) NavigationBar {
-                            tabs.forEachIndexed { i, it -> NavigationBarItem(tab == i, { tab = i }, { LucideIcon(it.icon) }, label = { Text(it.label) }) }
+                            tabs.forEachIndexed { i, it -> NavigationBarItem(tab == i, { tab = i; fromReel = false }, { LucideIcon(it.icon) }, label = { Text(it.label) }) }
                         }
                     },
                 ) { padding ->
-                    Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
+                    val room = if (reels) PaddingValues(bottom = padding.calculateBottomPadding()) else padding
+                    Box(Modifier.padding(room).consumeWindowInsets(room).imePadding().fillMaxSize()) {
                         when (tab) {
                             0 -> HomeScreen()
-                            1 -> TasksScreen()
+                            1 -> if (asList) TasksScreen() else JhalakScreen(
+                                onList = { asList = true },
+                                onDo = { id -> fromReel = true; App.of(this@MainActivity).assistant.niptaDo(id) },
+                            )
                             else -> SettingsScreen()
                         }
                     }
@@ -79,6 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", tab)
+        outState.putBoolean("asList", asList)
     }
 
     override fun onStart() {

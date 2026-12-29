@@ -10,10 +10,12 @@ import com.hojayega.app.audio.Player
 import com.hojayega.app.docs.BillReader
 import com.hojayega.app.phone.PhoneControlService
 import com.hojayega.app.sarvam.Language
+import com.hojayega.app.sarvam.SarvamClient
 import com.hojayega.app.ui.CallActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
 import java.io.IOException
@@ -151,15 +153,18 @@ class Assistant(private val app: App) {
 
     /** In the user's own voice when they have recorded one, otherwise in Bulbul's. */
     internal suspend fun speakAsFuture(text: String) = orSay {
-        val cloned = app.settings.voiceId?.let {
+        val voice = app.settings.voiceId
+        if (voice != null) {
+            var started = false
             try {
-                app.sarvam.speakAs(it, text, language.code)
+                player.play(app.sarvam.streamAs(voice, text, language.code).onEach { started = true }, SarvamClient.VOICE_RATE)
+                return@orSay
             } catch (e: IOException) {
                 say(Who.ERROR, "Your voice could not be used: ${e.message}")
-                null
+                if (started) return@orSay // part of the line was heard, so saying all of it again would only confuse
             }
         }
-        player.play(cloned ?: app.sarvam.speak(text, language))
+        player.play(app.sarvam.speak(text, language))
     }
     fun finishCountdown() = round.finishCountdown()
 
@@ -310,6 +315,16 @@ class Assistant(private val app: App) {
         if (!aloud || !app.settings.speakReplies || app.inCall()) return
         busy("Getting the voice ready")
         speak(text)
+    }
+
+    /** Plays the voice of a reel, unless the app is busy with something else. Cancel the caller to stop it. */
+    suspend fun narrate(wav: ByteArray) {
+        val now = state.value
+        if (now.busy != null || now.hearing != null || now.round != null || now.call != null || app.inCall()) return
+        speech?.cancelAndJoin()
+        val mine = scope.launch { orSay { player.play(wav) } }
+        speech = mine
+        try { mine.join() } finally { mine.cancel() }
     }
 
     internal suspend fun speakAndWait(text: String) {

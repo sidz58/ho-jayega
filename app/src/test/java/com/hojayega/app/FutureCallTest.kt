@@ -2,6 +2,7 @@ package com.hojayega.app
 
 import com.hojayega.app.agent.FutureCall
 import com.hojayega.app.agent.FutureCall.Answer
+import com.hojayega.app.agent.PhoneCall
 import com.hojayega.app.tasks.Task
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -36,6 +37,13 @@ class FutureCallTest {
         val script = Script(List(FutureCall.TURNS) { Answer.ARGUE })
         assertEquals(FutureCall.End.BYE, script.talk())
         assertEquals("bye", script.log.last())
+    }
+
+    @Test fun lastTimesExcuseIsOnlyToldForTheOpeningLine() {
+        val gym = Task(2, "Gym", excuse = "thak gaya hoon")
+        fun told(talk: List<String>) = PhoneCall.messages(gym, talk, "Hindi", ownVoice = true, last = false).toString()
+        assertTrue("thak gaya hoon" in told(emptyList()))
+        assertFalse("thak gaya hoon" in told(listOf("Chalein?", "abhi nahi")))
     }
 
     @Test fun picksTheToDoPutOffMost() {

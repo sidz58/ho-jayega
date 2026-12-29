@@ -1,6 +1,13 @@
 package com.hojayega.app.sarvam
 
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.*
 import okhttp3.*
@@ -159,6 +166,56 @@ class SarvamClient(
         return Base64.getDecoder().decode(audio)
     }
 
+    /**
+     * [speakAs], but the sound arrives while the rest of it is still being made: 16-bit mono samples at [VOICE_RATE] Hz,
+     * with no sample split between two pieces. Cancelling the collector drops the connection.
+     */
+    fun streamAs(voiceId: String, text: String, languageCode: String): Flow<ByteArray> = callbackFlow {
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("voice_id", voiceId)
+            .addFormDataPart("text", text.take(1_000))
+            .addFormDataPart("language_code", languageCode)
+            .addFormDataPart("output_audio_codec", "linear16")
+            .addFormDataPart("speech_sample_rate", "$VOICE_RATE")
+            .build()
+        val call = http.newCall(Request.Builder().url("$baseUrl/voices/clone/stream").header("api-subscription-key", key()).post(form).build())
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                close(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    response.use {
+                        if (!it.isSuccessful) throw SarvamException(it.code, explain(it.code, it.body.string()))
+                        val source = it.body.source()
+                        val buffer = ByteArray(8_192)
+                        var kept = 0 // the first half of a sample that is still on its way
+                        var any = false
+                        while (true) {
+                            val read = source.read(buffer, kept, buffer.size - kept)
+                            if (read < 0) break
+                            val whole = (kept + read) / 2 * 2
+                            kept = kept + read - whole
+                            if (whole == 0) continue
+                            trySendBlocking(buffer.copyOf(whole))
+                            any = true
+                            if (kept == 1) buffer[0] = buffer[whole]
+                        }
+                        if (!any) throw SarvamException(200, "Sarvam returned no audio")
+                    }
+                    close()
+                } catch (e: IOException) {
+                    close(e)
+                }
+            }
+        })
+        awaitClose { call.cancel() }
+    }.buffer(Channel.UNLIMITED).retryWhen { e, attempt ->
+        // A busy server says so before any sound, so nothing is heard twice.
+        (e is SarvamException && e.status in RETRYABLE && attempt < 2).also { if (it) delay(retryMillis * (attempt + 1)) }
+    }
+
     suspend fun deleteVoice(voiceId: String) {
         send(Request.Builder().url("$baseUrl/voices/delete/$voiceId").delete())
     }
@@ -246,8 +303,10 @@ class SarvamClient(
         })
     }
 
-    private companion object {
-        val RETRYABLE = setOf(429, 502, 503)
+    companion object {
+        /** Samples a second in what [streamAs] sends. */
+        const val VOICE_RATE = 22_050
+        private val RETRYABLE = setOf(429, 502, 503)
     }
 }
 
