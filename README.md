@@ -4,6 +4,8 @@
 
 Built for the Sarvam Year-End Hackathon, Resolution 5: *Stop Procrastinating*.
 
+**[Download the APK](https://github.com/sidz58/ho-jayega/releases/latest)** · [How to install](#install)
+
 ## "Nipta do"
 
 > You: "Sab nipta do."
@@ -93,17 +95,52 @@ The home screen's microphone button shows what the agent is doing. It breathes w
 
 **Privacy:** if you record your voice for Future You, that clip is sent to Sarvam and stored there as a voice until you press **Delete**. Opening Jhalak sends the to-dos shown there, and the excuses you gave for them, to write and speak the reels. Your voice clips, requests, pending to-dos, scanned documents and, during a task, the text on screen are sent to Sarvam. Matching contact names and the last three digits of their numbers are sent too; full numbers stay on the phone unless they appear on a screen being read. The wake-up name is off by default. While it is on, the phone listens for the name itself and sends nothing until it hears it. After that, or if it mishears the name, up to 28 seconds of speech go to Sarvam. The microphone also opens after the app asks a question, but only while you can see the app or its bubble. It lets go of the microphone while the phone is locked and during calls. Your API key is encrypted with Android Keystore.
 
-## Setup
+## Install
 
-You need an Android 11 or newer phone, and a Sarvam API key from https://indus.sarvam.ai/key-management.
+**You need:** a phone with Android 11 or newer, and a Sarvam API key. The app comes without a key, because this repo and the APK are public. Create one at https://indus.sarvam.ai/key-management.
 
-1. Install Android Studio, clone this repo and open the folder.
-2. Connect your phone with USB debugging on and press **Run**. From a terminal, use `./gradlew installDebug` with `JAVA_HOME` pointing to JDK 17 or newer.
-3. In the app's **Settings** tab, paste your key and press **Test connection**. This costs about ₹1 to ₹2.
-4. Allow the permissions.
-5. Press **Accessibility** and turn on Ho Jayega. If it is greyed out, press **App info**, tap the three dots, and choose **Allow restricted settings**.
+### Option A: install the APK (quickest)
 
-On Samsung phones, **Auto Blocker** (Settings > Security and privacy) may need to be off to install the app. If you force-stop the app, Android turns phone control off, so switch it on again.
+1. On the phone, open the [latest release](https://github.com/sidz58/ho-jayega/releases/latest) and download the `.apk` file.
+2. Open the downloaded file. If Android says your browser may not install unknown apps, tap **Settings**, switch on **Allow from this source**, and go back.
+3. Tap **Install**. The app is not from the Play Store, so Play Protect may warn you. Tap **More details**, then **Install anyway**.
+4. On a Samsung phone, if the install is blocked, turn off **Settings > Security and privacy > Auto Blocker** and open the file again. You can turn it back on afterwards.
+5. Continue with [First start](#first-start).
+
+### Option B: build it fresh from the source
+
+1. Install [Android Studio](https://developer.android.com/studio) and [Git](https://git-scm.com/downloads).
+2. Get the code:
+   ```
+   git clone https://github.com/sidz58/ho-jayega.git
+   ```
+3. In Android Studio, choose **Open** and pick the `ho-jayega` folder. Wait until the Gradle sync at the bottom has finished. The first time takes several minutes.
+4. On the phone, open **Settings > About phone** (on Samsung, then **Software information**) and tap **Build number** seven times. Then switch on **USB debugging** in **Developer options**.
+5. Connect the phone by USB and accept the question on its screen.
+6. Pick your phone at the top of Android Studio and press **Run** (the green triangle).
+
+To build from a terminal instead, point `JAVA_HOME` to JDK 17 or newer, and `ANDROID_HOME` to your Android SDK:
+```
+./gradlew installDebug       # builds it and installs it on the connected phone
+./gradlew assembleRelease    # only builds app/build/outputs/apk/release/app-release.apk
+```
+On Windows, use `gradlew.bat` instead of `./gradlew`.
+
+### First start
+
+1. The app opens on **Settings**. Paste your key, press **Save key**, then **Test connection**. The test costs about ₹1 to ₹2 of Sarvam credit.
+2. Under **Permissions**, press **Allow** and accept the questions.
+3. Press **Accessibility** and switch on **Ho Jayega**. This lets it press Send in WhatsApp and use other apps for you. Without it, to-dos, reminders, Jhalak and Future You calls still work.
+4. If Android says the setting is restricted or it is greyed out, go back to the app and press **App info**, tap the three dots at the top right, and choose **Allow restricted settings**. Then repeat step 3.
+
+### Try it in two minutes
+
+1. On **Home**, tap the microphone and say "Doodh lana to-do list me daal do". Add "Chapter 3 padhna" the same way.
+2. Open **Jhalak**, swipe through the reels and double-tap one.
+3. On **Home**, press **Nipta do**, or **Future You** to get a call.
+4. Optional: record your voice under **Settings > Future You calls**, so that Future You sounds like you.
+
+If you force-stop the app, Android turns phone control off, so switch it on again.
 
 ## Tests
 
